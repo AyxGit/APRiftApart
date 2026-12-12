@@ -4,17 +4,20 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from BaseClasses import Item, Tutorial
+from BaseClasses import Item, ItemClassification, Tutorial
 from Options import OptionError
 from worlds.AutoWorld import WebWorld, World
 from worlds.LauncherComponents import Component, Type, components, launch
 
 from . import data
-from .items import (DUD_ITEMS, GAME_NAME, ITEM_GROUPS, ITEM_NAME_TO_ID, ITEMS, ITEMS_BY_NAME, RiftApartItem,
-                    classification, item_pool_keys, pick_filler, weapon_keys)
-from .locations import LOCATION_GROUPS, LOCATION_NAME_TO_ID, SEGMENTS
+from .items import (DUD_ITEMS, GAME_NAME, ITEM_GROUPS, ITEM_NAME_TO_ID, ITEMS, ITEMS_BY_NAME, MAX_LEVEL,
+                    PROGRESSIVE_OF, RiftApartItem, classification, copies_for_level, item_pool_keys, pick_filler,
+                    progressive, steps, weapon_keys)
+from .locations import LOCATION_GROUPS, LOCATION_NAME_TO_ID, LOCATIONS, SEGMENTS, excluded
 from .options import RiftApartOptions
 from .regions import create_regions, set_completion
+
+WORLD_VERSION = "0.2.0"
 
 
 def launch_client(*args: str) -> None:
@@ -59,6 +62,7 @@ class RiftApartWorld(World):
         super().__init__(multiworld, player)
         self.location_keys: list[str] = []
         self.starting_keys: list[str] = []
+        self.progressive_steps = 0         # copies of each Progressive weapon (progressive_weapons); see items.steps
 
     # ------------------------------------------------------------------ generation
     def generate_early(self) -> None:
@@ -74,6 +78,11 @@ class RiftApartWorld(World):
         self.random.shuffle(weapons)
         start += weapons[:self.options.starting_weapons.value]
 
+        if progressive(self):
+            self.progressive_steps = MAX_LEVEL + 1
+            # a weapon you start with is its first Progressive item; the prologue's Burst Pistol is one too
+            start = [PROGRESSIVE_OF.get(key, key) for key in start] + [PROGRESSIVE_OF[key] for key in sorted(DUD_ITEMS)]
+
         self.starting_keys = list(dict.fromkeys(start))
         for key in self.starting_keys:
             self.multiworld.push_precollected(self.create_item(ITEMS[key].name))
@@ -81,38 +90,89 @@ class RiftApartWorld(World):
     def create_regions(self) -> None:
         create_regions(self)
 
-    def create_items(self) -> None:
-        pool = [key for key in item_pool_keys(self) if key not in self.starting_keys]
-        room = len(self.location_keys)
+    def make_pool(self, armor: list[str]) -> list[str]:
+        """The pool for this slot's options and progressive_steps, minus what it starts with and the armor dropped."""
+        pool = item_pool_keys(self)
+        for key in self.starting_keys + armor:
+            if key in pool:
+                pool.remove(key)        # one copy: a Progressive weapon you start with keeps its other copies
+        return pool
 
+    def create_items(self) -> None:
+        room = len(self.location_keys)
+        # locations that only take filler (Spybots, Lorbs, hero levels) need that much filler in the pool
+        filler_only = sum(1 for key in self.location_keys if excluded(LOCATIONS[key]))
+
+        def fits(keys: list[str]) -> bool:
+            filler = sum(1 for key in keys if classification(key) == ItemClassification.filler) + room - len(keys)
+            return len(keys) <= room and filler >= filler_only
+
+        # too many items for the locations this slot has: drop the least important first. Armor pieces first, then
+        # Omega upgrades, or, with progressive weapons, level steps (the last copy then lifts the cap further).
+        armor = [key for key in item_pool_keys(self) if data.ITEMS[key]["category"] == "armor"]
+        self.random.shuffle(armor)
+        dropped: list[str] = []
+        pool = self.make_pool(dropped)
+        while not fits(pool) and armor:
+            dropped.append(armor.pop())
+            pool = self.make_pool(dropped)
+        if progressive(self):
+            while not fits(pool) and self.progressive_steps > 1:
+                self.progressive_steps -= 1
+                pool = self.make_pool(dropped)
+        else:
+            omega = [key for key in pool if data.ITEMS[key]["category"] == "omega"]
+            self.random.shuffle(omega)
+            while not fits(pool) and omega:
+                pool.remove(omega.pop())
         if len(pool) > room:
-            # too many items for the locations this slot has: drop the least important first
-            for category in ("armor", "omega"):
-                spare = [key for key in pool if data.ITEMS[key]["category"] == category]
-                self.random.shuffle(spare)
-                while len(pool) > room and spare:
-                    pool.remove(spare.pop())
-            if len(pool) > room:
-                raise OptionError(f"{self.player_name}: {len(pool)} items do not fit in {room} locations; "
-                                  f"turn on armor_pods or collectibles, or turn off arsenal_restored_weapons")
+            raise OptionError(f"{self.player_name}: {len(pool)} items do not fit in {room} locations; turn on "
+                              f"armor_pods, collectibles or weapon_level_checks, or turn off arsenal_restored_weapons")
+        if not fits(pool):
+            raise OptionError(f"{self.player_name}: {filler_only} locations only take filler, but too few filler "
+                              f"items fit; lower hero_level_checks or turn off collectibles")
 
         items = [self.create_item(ITEMS[key].name) for key in pool]
+        if progressive(self):
+            self.mark_progressive_copies(items)
         items += [self.create_item(ITEMS[pick_filler(self)].name) for _ in range(room - len(pool))]
         self.multiworld.itempool += items
+
+    def level_check_copies(self, weapon: str) -> int:
+        """Progressive copies of a weapon that some level check of this slot needs (they must be progression)."""
+        top = self.options.weapon_level_checks.value
+        if top <= 1 or weapon not in weapon_keys(self):
+            return 0
+        return copies_for_level(self, weapon, top)
+
+    def mark_progressive_copies(self, items: list[Item]) -> None:
+        """Copies a level check needs are progression, the others useful. Copies you start with count first."""
+        for weapon, key in PROGRESSIVE_OF.items():
+            name = ITEMS[key].name
+            needed = self.level_check_copies(weapon) - self.starting_keys.count(key)
+            for item in items:
+                if item.name == name:
+                    item.classification = ItemClassification.progression if needed > 0 else ItemClassification.useful
+                    needed -= 1
 
     def set_rules(self) -> None:
         set_completion(self)
 
     def create_item(self, name: str) -> Item:
         info = ITEMS_BY_NAME[name]
-        return RiftApartItem(name, classification(info.key), info.id, self.player)
+        kind = classification(info.key)
+        if info.category == "progressive_weapon" and self.level_check_copies(data.ITEMS[info.key]["weapon"]):
+            kind = ItemClassification.progression   # a copy you start with, or one made outside the pool
+        elif info.category == "weapon" and info.key not in DUD_ITEMS and self.level_check_copies(info.key):
+            kind = ItemClassification.progression   # its level checks need it
+        return RiftApartItem(name, kind, info.id, self.player)
 
     def get_filler_item_name(self) -> str:
         return ITEMS[pick_filler(self)].name
 
     def fill_slot_data(self) -> dict[str, Any]:
         return {
-            "world_version": "0.1.0",
+            "world_version": WORLD_VERSION,
             "ratchetra_kit": data.RATCHETRA_KIT,
             "goal": self.options.goal.current_key,
             "gold_bolts_required": self.options.gold_bolts_required.value,
@@ -120,4 +180,14 @@ class RiftApartWorld(World):
             "arsenal_restored_weapons": bool(self.options.arsenal_restored_weapons),
             "armor_pods": bool(self.options.armor_pods),
             "collectibles": bool(self.options.collectibles),
+            "weapon_level_checks": self.options.weapon_level_checks.value,
+            "hero_level_checks": self.options.hero_level_checks.value,
+            "progressive_weapons": self.options.progressive_weapons.value,
+            # Progressive copies of each weapon ("weapon:enforcer" -> 6): copy k < steps caps it at level k
+            "progressive_steps": {weapon: steps(self, weapon) for weapon in weapon_keys(self)}
+            if progressive(self) else {},
+            "bolt_multiplier": self.options.bolt_multiplier.value,
+            "raritanium_multiplier": self.options.raritanium_multiplier.value,
+            "weapon_xp_multiplier": self.options.weapon_xp_multiplier.value,
+            "hero_xp_multiplier": self.options.hero_xp_multiplier.value,
         }

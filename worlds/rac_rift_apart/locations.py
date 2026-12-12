@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from BaseClasses import Location
 
 from . import data
-from .items import GAME_NAME
+from .items import GAME_NAME, weapon_keys
 
 if TYPE_CHECKING:
     from . import RiftApartWorld
@@ -26,11 +26,13 @@ class LocationInfo(NamedTuple):
     progression: bool   # RatchetRA allows an item the seed needs here
     filler_only: bool   # RatchetRA only ever puts currency here
     collectible: str | None
+    weapon: str | None = None   # weapon_level: the weapon, e.g. "weapon:enforcer"
+    level: int = 0              # weapon_level / hero_level: the level reached
 
 
 LOCATIONS: dict[str, LocationInfo] = {
     key: LocationInfo(key, v["name"], v["id"], v["kind"], v["planet"], v["segment"], tuple(v["requires"]),
-                      v["progression"], v["filler_only"], v["collectible"])
+                      v["progression"], v["filler_only"], v["collectible"], v.get("weapon"), v.get("level", 0))
     for key, v in data.LOCATIONS.items()
 }
 LOCATION_NAME_TO_ID: dict[str, int] = {info.name: info.id for info in LOCATIONS.values()}
@@ -61,7 +63,14 @@ def visit_event(seg_id: str) -> str:
     return f"{visit_name(seg_id)} Complete"
 
 
+LEVEL_KINDS = ("weapon_level", "hero_level")
+
+
 def included(world: RiftApartWorld, info: LocationInfo) -> bool:
+    if info.kind == "weapon_level":
+        return info.level <= world.options.weapon_level_checks.value and info.weapon in weapon_keys(world)
+    if info.kind == "hero_level":
+        return info.level <= world.options.hero_level_checks.value + 1
     if info.kind == "armor_source":
         return bool(world.options.armor_pods)
     if info.kind == "collectible":
@@ -98,6 +107,8 @@ LOCATION_GROUPS: dict[str, set[str]] = {
     "Armor Pods": {i.name for i in LOCATIONS.values() if i.kind == "armor_source"},
     "Spybots": {i.name for i in LOCATIONS.values() if i.collectible == "spybot"},
     "Lorbs": {i.name for i in LOCATIONS.values() if i.collectible == "lorb"},
+    "Weapon Levels": {i.name for i in LOCATIONS.values() if i.kind == "weapon_level"},
+    "Hero Levels": {i.name for i in LOCATIONS.values() if i.kind == "hero_level"},
 }
 for _pid, _pname in data.PLANET_NAMES.items():
     _names = {i.name for i in LOCATIONS.values() if i.planet == _pid}

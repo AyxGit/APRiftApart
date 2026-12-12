@@ -8,6 +8,10 @@ lua/20_ap_bridge.lua (installed next to RatchetRA's scripts) answers. Every seco
 3. reads the locations the game has checked (ap_checks) and sends the new ones to the server;
 4. hands over the items the server sent that the game has not given yet (ap_receive);
 5. reports the goal once it is reached, and shows item messages on the game's HUD (ap_say).
+
+Level-up checks, progressive weapon caps and the slot's multipliers (world 0.2.0) live in the bridge: the client passes
+the slot's options with ap_set_seed, Progressive items go through ap_receive like any other item, and the level-ups
+come back with the other checks.
 """
 
 from __future__ import annotations
@@ -25,7 +29,8 @@ from .bridge import DEFAULT_PIPE, BridgeError, LuaError, RivetBridge, parse_stat
 from .items import GAME_NAME, ITEM_ID_TO_KEY
 from .locations import LOCATION_KEY_TO_ID, LOCATIONS
 
-PROTOCOL = "1"
+PROTOCOL = "2"
+MULTIPLIERS = ("bolt_multiplier", "raritanium_multiplier", "weapon_xp_multiplier", "hero_xp_multiplier")
 POLL_SECONDS = 1.0
 ITEMS_PER_CALL = 20
 MESSAGES_PER_POLL = 3
@@ -44,6 +49,23 @@ STATE_HELP = {
 }
 
 
+ECONOMY_HELP = {
+    "off": "not set in the game yet",
+    "waiting": "waiting for a level to load the game's economy settings",
+    "on": "set in the game",
+    "error": "the game refused them",
+}
+
+
+CAPS_HELP = {
+    "off": "off",
+    "waiting": "waiting for RatchetRA to find your weapons (until then weapons level as normal; "
+               "their level checks still wait for the Progressive items)",
+    "on": "held in the game",
+    "error": "the game refused an XP write",
+}
+
+
 class RiftApartCommandProcessor(ClientCommandProcessor):
     ctx: RiftApartContext
 
@@ -56,7 +78,18 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
         logger.info(f"Game: {STATE_HELP.get(status.get('state', ''), status.get('state'))}")
         logger.info(f"RatchetRA {status.get('release')} (kit {status.get('kit')}), bridge {status.get('bridge')}, "
                     f"seed {status.get('seed') or '-'}, items given {status.get('received')}, "
-                    f"locations checked {status.get('checked')}, Gold Bolts {status.get('bolts')}")
+                    f"locations checked {status.get('checked')} (level-ups {status.get('levels', '0')}), "
+                    f"Gold Bolts {status.get('bolts')}")
+        wanted = {k: self.ctx.slot_data.get(k, 1) for k in MULTIPLIERS if self.ctx.slot_data.get(k, 1) != 1}
+        econ = status.get("econ", "off")
+        if wanted:
+            text = ", ".join(f"{k.replace('_multiplier', '').replace('_', ' ')} x{v}" for k, v in wanted.items())
+            logger.info(f"Multipliers {text}: {ECONOMY_HELP.get(econ, econ)}"
+                        + (f" ({status['econ_error']})" if status.get("econ_error") else ""))
+        if self.ctx.slot_data.get("progressive_weapons"):
+            caps = status.get("caps", "off")
+            logger.info(f"Progressive weapon level caps: {CAPS_HELP.get(caps, caps)}"
+                        + (f" ({status['caps_error']})" if status.get("caps_error") else ""))
         return True
 
     def _cmd_unsaved(self) -> bool:
@@ -90,6 +123,8 @@ class RiftApartContext(CommonContext):
         self.hud_messages: list[str] = []
         self.want_unsaved = False
         self.restoring_since: float | None = None
+        self.options_sent = False         # the slot's options reached the game's bridge (ap_set_seed)
+        self.last_econ_error = ""
 
     # ------------------------------------------------------------------ server
     async def server_auth(self, password_requested: bool = False) -> None:
@@ -101,6 +136,7 @@ class RiftApartContext(CommonContext):
     def on_package(self, cmd: str, args: dict) -> None:
         if cmd == "Connected":
             self.slot_data = args.get("slot_data") or {}
+            self.options_sent = False
             self.sent_keys.clear()
             self.checked_total = -1
             self.goal_sent = False
@@ -171,7 +207,14 @@ class RiftApartContext(CommonContext):
             return
         if state == "waiting":
             state = await self.game_call("ap_set_seed", self.seed_text, self.slot_data)
+            self.options_sent = True
             logger.info(f"Asked the game for seed {self.seed_text}.")
+        elif status.get("seed") == self.seed_text:
+            if self.wants_economy() and status.get("econ") == "off":
+                self.options_sent = False     # the bridge lost the options (its scripts were loaded again)
+            if not self.options_sent:
+                await self.game_call("ap_set_seed", self.seed_text, self.slot_data)
+                self.options_sent = True
         if state == "failed":
             self.problem(f"RatchetRA could not make the seed: {status.get('error', 'see rivet.log')}")
             return
@@ -192,11 +235,19 @@ class RiftApartContext(CommonContext):
             return
         self.restoring_since = None
         self.problem("")
+        econ_error = status.get("econ_error", "") if status.get("econ") == "error" else ""
+        if econ_error != self.last_econ_error:
+            self.last_econ_error = econ_error
+            if econ_error:
+                logger.warning(f"The game refused the multipliers: {econ_error}")
 
         await self.send_checks(int(status.get("checked", "0")))
         await self.give_items(int(status.get("received", "0")))
         await self.check_goal(status)
         await self.show_messages()
+
+    def wants_economy(self) -> bool:
+        return any(self.slot_data.get(k, 1) != 1 for k in MULTIPLIERS)
 
     async def send_checks(self, total: int) -> None:
         if total == self.checked_total:
@@ -262,6 +313,7 @@ async def game_loop(ctx: RiftApartContext) -> None:
             if ctx.game_status:
                 logger.info("Lost the game connection.")
                 ctx.game_status = {}
+                ctx.options_sent = False
             ctx.problem(str(error))
         except Exception as error:      # keep the client alive whatever the game answers
             logger.exception(f"Unexpected error talking to the game: {error}")

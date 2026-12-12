@@ -11,6 +11,12 @@ The model is RatchetRA's planet shuffle ("hub") mode (03_rando_campaign.lua):
 
 Gold Bolts, story missions and side activities belong to a visit. Armor pods and Spybots can be anywhere, so they
 count as reachable once every visit before the finale is done, and they never hold an item anyone needs.
+
+Level-ups (weapon_level_checks, hero_level_checks) are Archipelago's own locations. A weapon's levels need the weapon,
+or with progressive_weapons that many of its Progressive copies; hero levels need nothing. With progressive_weapons a
+level may hold another Progressive weapon of the same slot (so one weapon's levels can unlock another's, as in the
+Ratchet & Clank 3 world); without, levels never hold anything anyone needs. Neither ever holds an item anyone needs:
+reaching a level is a grind no seed should ask for.
 """
 
 from __future__ import annotations
@@ -21,9 +27,11 @@ from BaseClasses import CollectionState, ItemClassification, LocationProgressTyp
 from worlds.generic.Rules import add_item_rule, add_rule
 
 from . import data
-from .items import ITEMS, RiftApartItem
-from .locations import (ABILITY_GRANTERS, LOCATIONS, STARTING_ABILITIES, RiftApartLocation, excluded, included,
-                        non_progression, visit_event, visit_name)
+from .items import DUD_ITEMS, ITEMS, PROGRESSIVE_OF, RiftApartItem, copies_for_level, progressive
+
+PROGRESSIVE_NAMES = frozenset(ITEMS[key].name for key in PROGRESSIVE_OF.values())
+from .locations import (ABILITY_GRANTERS, LEVEL_KINDS, LOCATIONS, STARTING_ABILITIES, RiftApartLocation, excluded,
+                        included, non_progression, visit_event, visit_name)
 
 if TYPE_CHECKING:
     from . import RiftApartWorld
@@ -60,6 +68,13 @@ def requirement_names(requires) -> tuple[list[str], list[str]]:
         else:
             names.append(ITEMS[req].name)
     return names, events
+
+
+def weapon_holders(weapon: str | None) -> list[str]:
+    """The item that puts a weapon in your hands. Empty: you always have it (the prologue's Burst Pistol)."""
+    if weapon is None or weapon in DUD_ITEMS:
+        return []
+    return [ITEMS[weapon].name]
 
 
 def visit_rule(world: RiftApartWorld, seg: dict) -> Rule:
@@ -105,15 +120,30 @@ def create_regions(world: RiftApartWorld) -> None:
         parent.locations.append(location)
         world.location_keys.append(info.key)
 
-        names, events = requirement_names(info.requires)
-        if info.segment is None:
-            events += late          # found somewhere in the galaxy: only certain once everything is open
-        needed = sorted(set(names) | set(events))
-        if needed:
-            add_rule(location, lambda state, needed=needed: state.has_all(needed, player))
+        if info.kind in LEVEL_KINDS and info.weapon and progressive(world):
+            # the weapon's Progressive copies: the first gives it, each further one a level
+            name = ITEMS[PROGRESSIVE_OF[info.weapon]].name
+            add_rule(location, lambda state, name=name, weapon=info.weapon, level=info.level:
+                     state.has(name, player, copies_for_level(world, weapon, level)))
+        elif info.kind in LEVEL_KINDS:
+            holders = weapon_holders(info.weapon)
+            if holders:
+                add_rule(location, lambda state, holders=holders: state.has_any(holders, player))
+        else:
+            names, events = requirement_names(info.requires)
+            if info.segment is None:
+                events += late      # found somewhere in the galaxy: only certain once everything is open
+            needed = sorted(set(names) | set(events))
+            if needed:
+                add_rule(location, lambda state, needed=needed: state.has_all(needed, player))
 
         if excluded(info):
             location.progress_type = LocationProgressType.EXCLUDED
+        elif info.kind == "weapon_level" and progressive(world):
+            # as in the Ratchet & Clank 3 world: a level can hold another of your weapons' levels (level one weapon
+            # to unlock the next), but nothing else anyone needs, so no other progress ever waits for a grind
+            add_item_rule(location, lambda item: not item.advancement or (item.player == player
+                                                                          and item.name in PROGRESSIVE_NAMES))
         elif non_progression(info) or info.segment == FINALE:
             add_item_rule(location, lambda item: not item.advancement)
 

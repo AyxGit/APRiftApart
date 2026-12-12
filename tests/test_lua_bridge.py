@@ -19,10 +19,10 @@ def status(game: Game) -> dict[str, str]:
     return dict(part.split("=", 1) for part in game.call("ap_status").split(";") if "=" in part)
 
 
-def started(game: Game) -> Game:
+def started(game: Game, options: dict | None = None) -> Game:
     """Seed made for the slot, and the companion found no saved progress (the first session of a slot)."""
     assert status(game)["state"] == "waiting"
-    game.call("ap_set_seed", SEED, OPTIONS)
+    game.call("ap_set_seed", SEED, options or OPTIONS)
     assert game.run_until(lambda: status(game)["state"] != "generating"), game.logs[-20:]
     assert status(game)["state"] == "restoring", game.logs[-20:]
     assert game.call("rando_mark_restored") == "ok"
@@ -166,3 +166,267 @@ def test_without_the_bridge_ratchetra_pays_its_own_items() -> None:
     assert plain.eval(f"RANDO.state.paid['{lid}']") is True
     assert plain.eval("next(RANDO.state.inventory)") is not None or \
         plain.eval("#(RANDO.state.currency_queue or {})") > 0 or plain.eval("next(RANDO.state.access)") is not None
+
+
+# ---------------------------------------------------------------------------------------------- 0.2.0: level-ups
+def checks(game: Game) -> list[str]:
+    count, _, keys = game.call("ap_checks", 1).partition("|")
+    listed = [k for k in keys.split(",") if k]
+    assert int(count) == len(listed)
+    return listed
+
+
+def test_weapon_level_up_is_a_check(game: Game) -> None:
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=1, NewLevel=2)
+    assert checks(game) == ["weaponlevel:enforcer:2"]
+    assert status(game)["checked"] == "1"
+    assert status(game)["levels"] == "1"
+    # a level-up the bridge missed (scripts installed late) is counted with the next one
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=3, NewLevel=4)
+    assert checks(game) == ["weaponlevel:enforcer:2", "weaponlevel:enforcer:3", "weaponlevel:enforcer:4"]
+    # nothing is paid for it: no RatchetRA item, no currency
+    assert game.eval("next(RANDO.state.inventory)") is None
+    assert game.eval("#(RANDO.state.currency_queue or {})") == 0
+
+
+def test_weapon_names_the_game_uses(game: Game) -> None:
+    """Event names are matched like RatchetRA matches its purchase events (WEAPON_MRFUNGI is mr_fungi)."""
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_MRFUNGI", NewLevel=2)
+    game.fire("WeaponLevelUpEvent", WeaponName="Blackhole Storm", NewLevel=2)
+    assert {"weaponlevel:mr_fungi:2", "weaponlevel:blackhole_storm:2"} <= set(checks(game))
+
+
+def test_unknown_weapon_level_up_is_logged(game: Game) -> None:
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_NOT_A_THING", NewLevel=3)
+    assert checks(game) == []
+    assert any("unknown weapon" in line for line in game.logs)
+
+
+def test_hero_level_up_is_a_check(game: Game) -> None:
+    game.fire("HeroLevelUpBeginEvent", Level=4)
+    assert checks(game) == ["herolevel:2", "herolevel:3", "herolevel:4"]
+
+
+def test_level_ups_wait_for_the_restore() -> None:
+    fresh = Game(RATCHETRA)
+    fresh.call("ap_set_seed", SEED, OPTIONS)
+    fresh.run_until(lambda: status(fresh)["state"] != "generating")
+    fresh.fire("HeroLevelUpBeginEvent", Level=2)          # before the companion restored the save
+    assert status(fresh)["levels"] == "0"
+    fresh.call("rando_mark_restored")
+    fresh.frame(120)
+    assert checks(fresh) == ["herolevel:2"]
+
+
+def test_level_ups_are_saved_and_merged(game: Game) -> None:
+    game.fire("HeroLevelUpBeginEvent", Level=3)
+    exported = game.eval("rando_export_chunk(1)")
+    assert "herolevel:3" in exported
+    assert "ap_levels" in game.eval("table.concat(RANDO.MERGE_SETS, ',')")
+
+    later = Game(RATCHETRA)
+    later.call("ap_set_seed", SEED, OPTIONS)
+    later.run_until(lambda: status(later)["state"] != "generating")
+    assert later.eval(f"rando_import_state((function() {exported} end)())") is True
+    assert set(checks(later)) == {"herolevel:2", "herolevel:3"}
+
+
+def test_no_level_checks_outside_archipelago() -> None:
+    plain = Game(RATCHETRA)                     # no seed asked for
+    plain.fire("HeroLevelUpBeginEvent", Level=5)
+    assert plain.call("ap_checks", 1) == "0|"
+
+
+# ---------------------------------------------------------------------------------------------- 0.2.0: multipliers
+ECONOMY = dict(BoltMultiplier=1.0, HeroXPMultiplier=1.0, WpnXPMultiplier=1.0, RaritaniumMultiplier=0.0,
+               ChallengeBoltMultiplier=1.5, ChallengeHeroXPMultiplier=1.0, ChallengeWpnXPMultiplier=1.0,
+               ChallengeRaritaniumMultiplier=0.0)
+MULTIPLIED = {**OPTIONS, "bolt_multiplier": 3, "raritanium_multiplier": 2, "weapon_xp_multiplier": 1,
+              "hero_xp_multiplier": 4}
+
+
+def test_multipliers_are_written() -> None:
+    game = started(Game(RATCHETRA), MULTIPLIED)
+    assert status(game)["econ"] == "waiting"             # no level has loaded its economy config yet
+    game.load_config("AAAA000000000001", "LevelEconomyDataConfig", **ECONOMY)
+    game.frame(120)
+    cfg = game.config("AAAA000000000001")
+    assert cfg["BoltMultiplier"] == 3.0
+    assert cfg["ChallengeBoltMultiplier"] == 4.5          # the authored value, multiplied
+    assert cfg["RaritaniumMultiplier"] == 2.0             # an authored 0 counts as 1
+    assert cfg["HeroXPMultiplier"] == 4.0
+    assert cfg["WpnXPMultiplier"] == 1.0                  # x1: left alone
+    assert status(game)["econ"] == "on"
+
+
+def test_multipliers_come_back_after_a_level_load() -> None:
+    game = started(Game(RATCHETRA), MULTIPLIED)
+    game.load_config("AAAA000000000001", "LevelEconomyDataConfig", **ECONOMY)
+    game.frame(120)
+    writes = game.eval("HARNESS.config_writes")
+    game.frame(240)
+    assert game.eval("HARNESS.config_writes") == writes   # locked values are not written again
+    game.load_config("AAAA000000000001", "LevelEconomyDataConfig", **ECONOMY)   # the level reloads it
+    assert game.config("AAAA000000000001")["BoltMultiplier"] == 1.0
+    game.frame(120)
+    assert game.config("AAAA000000000001")["BoltMultiplier"] == 3.0
+    assert game.config("AAAA000000000001")["ChallengeBoltMultiplier"] == 4.5   # not 13.5: from the authored value
+
+
+def test_multipliers_off_by_default() -> None:
+    game = started(Game(RATCHETRA))
+    game.load_config("AAAA000000000001", "LevelEconomyDataConfig", **ECONOMY)
+    game.frame(240)
+    assert game.config("AAAA000000000001")["BoltMultiplier"] == 1.0
+    assert game.eval("HARNESS.config_writes") is None
+    assert status(game)["econ"] == "off"
+
+
+def test_multipliers_need_an_archipelago_seed() -> None:
+    plain = Game(RATCHETRA)
+    plain.load_config("AAAA000000000001", "LevelEconomyDataConfig", **ECONOMY)
+    plain.eval("(function() AP_BRIDGE.options = { bolt_multiplier = 5 } end)()")
+    plain.frame(240)
+    assert plain.config("AAAA000000000001")["BoltMultiplier"] == 1.0
+
+
+def test_multiplier_refused_by_the_game() -> None:
+    game = started(Game(RATCHETRA), MULTIPLIED)
+    game.load_config("AAAA000000000001", "LevelEconomyDataConfig", Comment="no multiplier fields here")
+    game.load_config("AAAA000000000002", "LevelEconomyDataConfig", **{**ECONOMY, "BoltMultiplier": "text"})
+    game.frame(120)
+    assert status(game)["econ"] in ("on", "error")
+    assert game.config("AAAA000000000002")["HeroXPMultiplier"] == 4.0   # the other fields still written
+
+
+def test_options_sent_again_after_the_seed_exists() -> None:
+    """The client sends the slot's options again after a reconnect: the bridge takes them and writes."""
+    game = started(Game(RATCHETRA))
+    game.load_config("AAAA000000000001", "LevelEconomyDataConfig", **ECONOMY)
+    assert game.call("ap_set_seed", SEED, MULTIPLIED) == "ready"
+    assert game.config("AAAA000000000001")["BoltMultiplier"] == 3.0
+
+
+# ---------------------------------------------------------------------------------------------- 0.2.0: progressive
+PROGRESSIVE = {**OPTIONS, "progressive_weapons": 1,
+               "progressive_steps": {"weapon:enforcer": 6, "weapon:burst_pistol": 6, "weapon:combuster": 5}}
+THRESHOLD = {2: 1000, 3: 3000, 4: 6000, 5: 10000}      # the stand-in game's XP table for the Enforcer
+
+
+def progressive_game(records: bool = True) -> Game:
+    game = started(Game(RATCHETRA), PROGRESSIVE)
+    if records:
+        game.weapon_records(enforcer=0)
+    return game
+
+
+def receive(game: Game, *keys: str) -> None:
+    first = int(status(game)["received"]) + 1
+    assert game.call("ap_receive", first, [[k, ""] for k in keys]) == str(first + len(keys) - 1)
+
+
+def level_of(xp: int) -> int:
+    return 1 + sum(1 for need in THRESHOLD.values() if xp >= need)
+
+
+def play(game: Game, frames: int, gain: int = 0, every: int = 20) -> None:
+    """The stand-in game: the Enforcer earns `gain` XP every `every` frames and reports its level-ups."""
+    level = level_of(game.xp("enforcer"))
+    for _ in range(frames // every):
+        game.set_xp("enforcer", game.xp("enforcer") + gain)
+        game.frame(every)
+        xp = game.xp("enforcer")
+        if level_of(xp) > level:
+            game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=level, NewLevel=level_of(xp),
+                      CurrentXP=xp)
+        level = level_of(game.xp("enforcer"))
+
+
+def test_first_copy_gives_the_weapon() -> None:
+    game = progressive_game()
+    receive(game, "progressive:enforcer")
+    assert game.eval("RANDO.state.inventory['weapon:enforcer']") is True
+    receive(game, "progressive:enforcer")
+    assert game.eval("AP_BRIDGE.cap('weapon:enforcer')") == 2
+    assert any("up to level 2" in n for n in game.notices)
+
+
+def test_last_copy_gives_the_omega_upgrade() -> None:
+    game = progressive_game()
+    receive(game, *["progressive:enforcer"] * 5)
+    assert game.eval("RANDO.state.inventory['omega:enforcer']") is None
+    assert game.eval("AP_BRIDGE.cap('weapon:enforcer')") == 5
+    receive(game, "progressive:enforcer")
+    assert game.eval("RANDO.state.inventory['omega:enforcer']") is True
+    assert game.eval("AP_BRIDGE.cap('weapon:enforcer')") is None          # no cap: up to 10 with Omega
+
+
+def test_prologue_burst_pistol_is_not_given_again() -> None:
+    game = progressive_game()
+    receive(game, "progressive:burst_pistol")
+    assert game.eval("RANDO.state.inventory['weapon:burst_pistol']") is None
+    assert game.eval("AP_BRIDGE.cap('weapon:burst_pistol')") == 1
+
+
+def test_capped_weapon_keeps_its_xp_for_later() -> None:
+    game = progressive_game()
+    receive(game, "progressive:enforcer")                              # cap 1
+    play(game, 200, gain=300)                                          # crosses 1000 XP: a level-up past the cap
+    assert game.xp("enforcer") < THRESHOLD[2]                          # set back below level 2
+    assert "weaponlevel:enforcer:2" not in checks(game)
+    assert status(game)["caps"] == "on"
+    held = game.eval("RANDO.state.ap_wxp['weapon:enforcer'].bank")
+    assert held + game.xp("enforcer") == 10 * 300                      # nothing lost: held
+    assert any("capped at level 1" in n for n in game.notices)
+
+    receive(game, "progressive:enforcer")                              # cap 2: the held XP comes back
+    play(game, 400)
+    assert "weaponlevel:enforcer:2" in checks(game)
+    assert level_of(game.xp("enforcer")) == 2                          # and stops at the new cap
+    assert "weaponlevel:enforcer:3" not in checks(game)
+    total = game.xp("enforcer") + game.eval("RANDO.state.ap_wxp['weapon:enforcer'].bank")
+    assert total == 10 * 300
+
+    receive(game, *["progressive:enforcer"] * 4)                       # every copy: the rest is handed back
+    play(game, 2000)
+    assert game.eval("RANDO.state.ap_wxp['weapon:enforcer'].bank") == 0
+    assert game.xp("enforcer") == 10 * 300
+    assert "weaponlevel:enforcer:3" in checks(game)
+
+
+def test_cap_without_weapon_records() -> None:
+    """Records not found (or not trusted): XP is not touched, only the level checks wait for the copies."""
+    game = progressive_game(records=False)
+    receive(game, "progressive:enforcer")
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=1, NewLevel=3, CurrentXP=3100)
+    assert checks(game) == []
+    assert status(game)["caps"] == "waiting"
+    receive(game, "progressive:enforcer")
+    assert checks(game) == ["weaponlevel:enforcer:2"]
+    receive(game, "progressive:enforcer")
+    assert checks(game) == ["weaponlevel:enforcer:2", "weaponlevel:enforcer:3"]
+
+
+def test_no_cap_without_progressive_weapons() -> None:
+    game = started(Game(RATCHETRA))
+    game.weapon_records(enforcer=0)
+    game.call("ap_receive", 1, [["weapon:enforcer", ""]])
+    game.set_xp("enforcer", 3100)
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=1, NewLevel=3, CurrentXP=3100)
+    game.frame(100)
+    assert game.xp("enforcer") == 3100
+    assert checks(game) == ["weaponlevel:enforcer:2", "weaponlevel:enforcer:3"]
+    assert status(game)["caps"] == "off"
+
+
+def test_progressive_copies_are_saved() -> None:
+    game = progressive_game()
+    receive(game, "progressive:enforcer", "progressive:enforcer")
+    exported = game.eval("rando_export_chunk(1)")
+    assert "ap_progressive" in game.eval("table.concat(RANDO.MERGE_SETS, ',')")
+
+    later = Game(RATCHETRA)
+    later.call("ap_set_seed", SEED, PROGRESSIVE)
+    later.run_until(lambda: status(later)["state"] != "generating")
+    assert later.eval(f"rando_import_state((function() {exported} end)())") is True
+    assert later.eval("AP_BRIDGE.cap('weapon:enforcer')") == 2

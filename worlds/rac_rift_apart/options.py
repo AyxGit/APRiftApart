@@ -71,6 +71,67 @@ class BoltsPercent(Range):
     default = 60
 
 
+class ProgressiveWeapons(Choice):
+    """Each weapon becomes a stack of Progressive items, as in the Ratchet & Clank 3 world.
+    off: a weapon is one item, and it levels up as in the normal game.
+    manual_leveling: the first Progressive item of a weapon gives you the weapon, and each one after it lets it reach
+    one more level (2, 3, 4, 5). The last one also gives its Omega upgrade when omega_weapons is on. A weapon at its
+    cap stops gaining XP; the XP it earns there is kept and handed back when its next Progressive item arrives.
+    The cap in the game has not been tried in the game yet."""
+    display_name = "Progressive Weapons"
+    option_off = 0
+    option_manual_leveling = 1
+    default = 0
+
+
+class WeaponLevelChecks(Choice):
+    """Weapon level-ups send checks, from level 2 up to the level chosen, for every weapon in your slot. They only
+    ever hold items nobody needs to finish, so you are never made to grind. weapon_xp_multiplier makes them quicker."""
+    display_name = "Weapon Level Checks"
+    option_off = 1
+    option_up_to_level_2 = 2
+    option_up_to_level_3 = 3
+    option_up_to_level_4 = 4
+    option_up_to_level_5 = 5
+    default = 1
+
+
+class HeroLevelChecks(Range):
+    """How many of your hero level-ups send checks (levels 2 to this + 1). The game's level cap is not confirmed yet,
+    so these only ever hold filler. hero_xp_multiplier makes them quicker."""
+    display_name = "Hero Level Checks"
+    range_start = 0
+    range_end = 19
+    default = 0
+
+
+class EconomyMultiplier(Range):
+    range_start = 1
+    range_end = 10
+    default = 1
+
+
+class BoltMultiplier(EconomyMultiplier):
+    """Multiplies the Bolts you pick up in the game, using the game's own Bolt multiplier setting. 1 is normal."""
+    display_name = "Bolt Multiplier"
+
+
+class RaritaniumMultiplier(EconomyMultiplier):
+    """Multiplies the Raritanium you pick up in the game, using the game's own setting. 1 is normal."""
+    display_name = "Raritanium Multiplier"
+
+
+class WeaponXPMultiplier(EconomyMultiplier):
+    """Multiplies the XP your weapons earn, using the game's own setting. 1 is normal."""
+    display_name = "Weapon XP Multiplier"
+
+
+class HeroXPMultiplier(EconomyMultiplier):
+    """Multiplies the XP your hero earns (hero levels raise your maximum health), using the game's own setting.
+    1 is normal."""
+    display_name = "Hero XP Multiplier"
+
+
 @dataclass
 class RiftApartOptions(PerGameCommonOptions):
     goal: Goal
@@ -82,3 +143,10 @@ class RiftApartOptions(PerGameCommonOptions):
     starting_weapons: StartingWeapons
     extra_starting_coordinates: ExtraStartingCoordinates
     bolts_percent: BoltsPercent
+    progressive_weapons: ProgressiveWeapons
+    weapon_level_checks: WeaponLevelChecks
+    hero_level_checks: HeroLevelChecks
+    bolt_multiplier: BoltMultiplier
+    raritanium_multiplier: RaritaniumMultiplier
+    weapon_xp_multiplier: WeaponXPMultiplier
+    hero_xp_multiplier: HeroXPMultiplier

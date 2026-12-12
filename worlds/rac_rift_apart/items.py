@@ -43,6 +43,7 @@ ITEM_GROUPS: dict[str, set[str]] = {
     "Coordinates": {i.name for i in ITEMS.values() if i.category == "coordinates"},
     "Weapons": {i.name for i in ITEMS.values() if i.category == "weapon"},
     "Omega Weapons": {i.name for i in ITEMS.values() if i.category == "omega"},
+    "Progressive Weapons": {i.name for i in ITEMS.values() if i.category == "progressive_weapon"},
     "Gadgets": {i.name for i in ITEMS.values() if i.category == "gadget"},
     "Armor": {i.name for i in ITEMS.values() if i.category == "armor"},
     "Bolts": {i.name for i in ITEMS.values() if i.key.startswith("filler:bolts:")},
@@ -58,7 +59,37 @@ def classification(key: str) -> ItemClassification:
         return ItemClassification.progression if key in GATING_GADGETS else ItemClassification.useful
     if category in ("weapon", "omega"):
         return ItemClassification.filler if key in DUD_ITEMS else ItemClassification.useful
+    if category == "progressive_weapon":
+        return ItemClassification.useful       # create_items makes the copies level checks need progression
     return ItemClassification.filler
+
+
+# Progressive weapons: copy k (k < steps) lets the weapon reach level k; the last copy lifts the cap (level 5, or 10
+# with its Omega upgrade). MAX_LEVEL is a weapon's cap without Omega.
+MAX_LEVEL = 5
+PROGRESSIVE_OF: dict[str, str] = {value["weapon"]: key for key, value in data.ITEMS.items()
+                                  if value["category"] == "progressive_weapon"}
+
+
+def progressive(world: RiftApartWorld) -> bool:
+    return bool(world.options.progressive_weapons.value)
+
+
+def full_steps(world: RiftApartWorld, weapon: str) -> int:
+    """Copies of a weapon's Progressive item with no level merged: 5, and one more for its Omega upgrade."""
+    has_omega = bool(world.options.omega_weapons) and data.ITEMS[PROGRESSIVE_OF[weapon]].get("omega") is not None
+    return MAX_LEVEL + (1 if has_omega else 0)
+
+
+def steps(world: RiftApartWorld, weapon: str) -> int:
+    """Copies of a weapon's Progressive item in this slot (fewer when the pool is crowded: the last copy then lifts
+    every level left at once)."""
+    return max(1, min(world.progressive_steps, full_steps(world, weapon)))
+
+
+def copies_for_level(world: RiftApartWorld, weapon: str, level: int) -> int:
+    """Progressive copies a weapon needs before it can reach `level`."""
+    return min(level, steps(world, weapon))
 
 
 def weapon_keys(world: RiftApartWorld) -> list[str]:
@@ -75,6 +106,12 @@ def item_pool_keys(world: RiftApartWorld) -> list[str]:
     keys += [key for key, value in data.ITEMS.items() if value["category"] == "coordinates"]
     keys += [key for key, value in data.ITEMS.items()
              if value["category"] == "gadget" and key not in data.ALWAYS_START]
+    if progressive(world):
+        for weapon in weapon_keys(world):
+            keys += [PROGRESSIVE_OF[weapon]] * steps(world, weapon)
+        if world.options.armor_pods:
+            keys += [key for key, value in data.ITEMS.items() if value["category"] == "armor"]
+        return keys
     keys += weapon_keys(world)
     if world.options.omega_weapons:
         keys += [key for key, value in data.ITEMS.items() if value["category"] == "omega"

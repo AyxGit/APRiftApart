@@ -21,6 +21,7 @@ come from those planets' stories, as in the base game; Viceron needs both.
 - Coordinates for the 10 planets
 - Weapons (20; 29 with the ARSENAL_RESTORED mod)
 - Omega upgrades for each weapon (an Omega upgrade received first brings its weapon with it)
+- Or, with `progressive_weapons`, a stack of **Progressive** items per weapon instead of the two above (see below)
 - Gadgets: Box Breaker, Glitch, Omniglove
 - 21 armor pieces
 - Bolts and Raritanium
@@ -34,6 +35,43 @@ Hoverboots and the Map-O-Matic are always given at the start, along with a few r
 - 6 side activities (Zurkie's Battleplex cups and others)
 - 27 armor pods: pocket dimensions, Zurkie's challenges, the Lorb monk (option)
 - 10 Spybots and 12 Lorbs (option; these only ever hold filler)
+- Weapon level-ups, from level 2 up to a level you choose, for every weapon in your slot (option)
+- Hero level-ups 2 to 20 (option; these only ever hold filler)
+
+Weapon and hero levels are locations Archipelago adds; RatchetRA has none. Without `progressive_weapons` a weapon's
+levels only need the weapon and never hold anything anyone needs, so no seed asks you to grind.
+
+## Progressive weapons
+
+With `progressive_weapons: manual_leveling`, weapons work as in the Ratchet & Clank 3 world. Each weapon has a stack
+of **Progressive** items (Progressive Enforcer, Progressive Ricochet, ...):
+
+- The first one gives you the weapon.
+- Each one after it lets the weapon reach one more level: with two you can reach level 2, with three level 3, and so
+  on to level 5.
+- The last one also gives its Omega upgrade (levels 6 to 10) when `omega_weapons` is on.
+
+A weapon at its cap stops gaining XP. The XP it earns there is kept, and handed back when its next Progressive item
+arrives. The Burst Pistol from the prologue counts as its first Progressive item.
+
+Pair it with `weapon_level_checks: up_to_level_5`: a weapon's level checks then need that many of its Progressive
+items, and may hold your other weapons' Progressive items, so leveling one weapon can unlock the next. Nothing you
+need to finish ever sits on a weapon level, and weapons are never needed to finish (Rift Apart can be beaten with
+the wrench). With fewer locations (no level checks, no armor pods or collectibles) the levels are merged to make
+room: the last Progressive item of a weapon then lifts every level left.
+
+| Options | Locations | Progressive items per weapon |
+|---|---|---|
+| `progressive_weapons` alone | 99 | 3 (the armor pieces are dropped to make room) |
+| with `weapon_level_checks: up_to_level_3` | 139 | 5 (armor dropped) |
+| with `weapon_level_checks: up_to_level_5` | 179 | 6: the weapon, levels 2-5, and Omega (armor kept) |
+
+## Multipliers
+
+`bolt_multiplier`, `raritanium_multiplier`, `weapon_xp_multiplier` and `hero_xp_multiplier` set the game's own
+economy multipliers (its `LevelEconomyDataConfig`, the setting Challenge Mode raises), outside Challenge Mode too. They
+apply to what you pick up and earn in the game; whether they also apply to Bolts and Raritanium received from
+Archipelago is not known yet.
 
 ## What is the goal?
 
@@ -57,8 +95,20 @@ name of the player who found them.
 | `starting_weapons` | 2 | Random weapons to start with (0-4) |
 | `extra_starting_coordinates` | 0 | Extra planets open from the start (0-7) |
 | `bolts_percent` | 60 | Share of filler that is Bolts; the rest is Raritanium |
+| `progressive_weapons` | `off` | `off`, or `manual_leveling`: Progressive items per weapon (see above) |
+| `weapon_level_checks` | `off` | `off`, or `up_to_level_2` ... `up_to_level_5`: weapon level-ups are locations |
+| `hero_level_checks` | 0 | Hero level-ups that are locations (0-19: levels 2 to this + 1); filler only |
+| `bolt_multiplier` | 1 | Multiplies Bolts picked up (1-10) |
+| `raritanium_multiplier` | 1 | Multiplies Raritanium picked up (1-10) |
+| `weapon_xp_multiplier` | 1 | Multiplies weapon XP (1-10) |
+| `hero_xp_multiplier` | 1 | Multiplies hero XP (1-10); hero levels raise your maximum health |
 
 ## Is there anything I should know?
 
 This integration is new and has not yet been played through. The game needs rivet_hook and RatchetRA's full release,
 and only Steam version 3.630.1.0 is supported. See the setup guide.
+
+The 0.2.0 options rely on parts of the game nobody has tried through rivet_hook yet: the level-up events, the economy
+config the multipliers write, and the weapon XP the level cap holds back (it works through RatchetRA's weapon records,
+and until RatchetRA has found them, weapons level as normal and only their level checks wait). The client's `/game`
+command says whether the multipliers and caps are active.

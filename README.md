@@ -30,11 +30,16 @@ item you get, including your starting items, comes from the Archipelago server.
 
 ## What is randomized
 
-- **Locations (up to 99):** 25 Gold Bolts, story missions on every planet, 6 side activities (Zurkie's Battleplex
-  cups, Trudi on Sargasso, the Chef on Blizar Prime, the Map-O-Matic on Ardolis), 27 armor pods, 10 Spybots and
-  12 Lorbs.
+- **Locations (99, up to 234 with level checks):** 25 Gold Bolts, story missions on every planet, 6 side activities
+  (Zurkie's Battleplex cups, Trudi on Sargasso, the Chef on Blizar Prime, the Map-O-Matic on Ardolis), 27 armor pods,
+  10 Spybots and 12 Lorbs. Optionally, weapon level-ups (levels 2-5 of every weapon) and hero level-ups (2-20).
 - **Items:** 10 planet Coordinates, weapons (20, or 29 with ARSENAL_RESTORED), 20 Omega upgrades, gadgets (Box
   Breaker, Glitch, Omniglove), 21 armor pieces, and Bolts and Raritanium as filler.
+- **Progressive weapons (option):** as in the Ratchet & Clank 3 world, each weapon becomes a stack of Progressive
+  items. The first gives the weapon, each further one lets it reach one more level, and the last gives its Omega
+  upgrade. A capped weapon's XP is held and handed back with its next Progressive item.
+- **Multipliers (option):** Bolts, Raritanium, weapon XP and hero XP, through the game's own economy settings (the
+  ones Challenge Mode raises), outside Challenge Mode too.
 - **Goal:** defeat Emperor Nefarious, or collect a number of Gold Bolts.
 
 Planet Coordinates gate the planets, following RatchetRA's planet-shuffle (hub) model: you start with Corson V,
@@ -68,6 +73,10 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 - Two Gold Bolts need the speetle or the dragon mount, which RatchetRA does not model; they only hold
   non-progression items.
 - Ms. Zurkon's weapon shop is closed (RatchetRA's `shop_weapons = 0`), because its stock would bypass the item pool.
+- The 0.2.0 options (level checks, progressive weapon caps, multipliers) use game events, a config and weapon XP that
+  nobody has driven through rivet_hook yet. The level cap holds a weapon's XP back through RatchetRA's weapon records:
+  whether the level shown drops back at once is not known. rivet_hook cannot reach the game's own XP table
+  (`WeaponConfig.LevelList` is an array of structs), so the cap cannot be set there.
 - Without RatchetRA's companion, progress is not saved between game sessions (`/unsaved` in the client starts
   anyway).
 - One game version only (RatchetRA's helper DLL is pinned to Steam build 3.630.1.0).

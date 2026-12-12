@@ -69,6 +69,11 @@ FILLER = [
     ("filler:raritanium:300", "300 Raritanium"),
 ]
 
+# Level-up locations, Archipelago's own (RatchetRA has none). The game reports them with WeaponLevelUpEvent
+# (WeaponName, NewLevel) and HeroLevelUpBeginEvent (Level); see lua/20_ap_bridge.lua.
+WEAPON_MAX_LEVEL = 5            # without Omega; Omega weapons go on to 10, which are not locations
+HERO_MAX_LEVEL = 20             # the game's normal-mode cap (HeroLevelConfig.NormalModeLevelCap) is not known yet
+
 
 def title_part(name: str) -> str:
     """'Carbonox Advanced helmet' -> 'Carbonox Advanced Helmet'."""
@@ -170,6 +175,23 @@ def build(repo: Path) -> dict:
             "collectible": loc.get("collectible"),
         }
 
+    # ---------------------------------------------------------------- level-ups (Archipelago only)
+    level_weapons = sorted(key for key, it in items_db.items()
+                           if it["category"] == "weapon" and it.get("acquisition") in ("pool", "reward", "arsenal_restored"))
+    for key in level_weapons:
+        weapon_name = re.sub(r"\s*\(restored\)$", "", items_db[key]["name"])
+        for level in range(2, WEAPON_MAX_LEVEL + 1):
+            locations[f"weaponlevel:{key.split(':', 1)[1]}:{level}"] = {
+                "name": f"{weapon_name}: Level {level}", "kind": "weapon_level", "planet": None, "segment": None,
+                "requires": [key], "progression": False, "filler_only": False, "experimental": True,
+                "collectible": None, "weapon": key, "level": level,
+            }
+    for level in range(2, HERO_MAX_LEVEL + 1):
+        locations[f"herolevel:{level}"] = {
+            "name": f"Hero Level {level}", "kind": "hero_level", "planet": None, "segment": None, "requires": [],
+            "progression": False, "filler_only": True, "experimental": True, "collectible": None, "level": level,
+        }
+
     # ---------------------------------------------------------------- items
     items = {}
 
@@ -192,6 +214,13 @@ def build(repo: Path) -> dict:
     for key, name in FILLER:
         kind = key.split(":")[1]
         add(key, name, "filler", currency=kind, amount=int(key.split(":")[2]))
+    # Progressive weapons (Archipelago only, option progressive_weapons): the first copy gives the weapon, each further
+    # copy raises its level cap; the last one also gives its Omega upgrade when Omega weapons are on.
+    omega_of = {it["weapon"]: key for key, it in items_db.items() if it["category"] == "omega"}
+    for key in level_weapons:
+        weapon_name = re.sub(r"\s*\(restored\)$", "", items_db[key]["name"])
+        add(f"progressive:{key.split(':', 1)[1]}", f"Progressive {weapon_name}", "progressive_weapon", weapon=key,
+            acquisition=items_db[key]["acquisition"], omega=omega_of.get(key))
 
     # every requirement must be something the world can model
     item_keys = set(items) | {f"ability:{a}" for a in ("phantom_dash", "hurlshot", "speetle", "dragon_mount",

@@ -62,7 +62,9 @@ def make_context(world, game: Game):
     ctx.seed_name = "98765"
     ctx.slot_data = {"goal": "emperor_nefarious", "gold_bolts_required": 20, "armor_pods": True,
                      "collectibles": True, "omega_weapons": True, "arsenal_restored_weapons": False,
-                     "ratchetra_kit": "10.0.39"}
+                     "ratchetra_kit": "10.0.39", "weapon_level_checks": 5, "hero_level_checks": 5,
+                     "bolt_multiplier": 2, "raritanium_multiplier": 1, "weapon_xp_multiplier": 1,
+                     "hero_xp_multiplier": 1}
     ctx.server_locations = set(world.RiftApartWorld.location_name_to_id.values())
     ctx.player_names = {0: "Archipelago", 1: "Me", 2: "Bob"}
     from NetUtils import NetworkSlot, SlotType
@@ -127,6 +129,24 @@ async def play_a_session(world) -> None:
     await ctx.tick()
     game.frame(60)
     assert any("Sent" in n and "Bob" in n for n in game.notices + game.logs)
+
+    # level-ups are checks too
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=1, NewLevel=3)
+    game.fire("HeroLevelUpBeginEvent", Level=2)
+    await ctx.tick()
+    names = {world.RiftApartWorld.location_id_to_name[i] for i in ctx.sent_checks}
+    assert {"Enforcer: Level 2", "Enforcer: Level 3", "Hero Level 2"} <= names
+
+    # the slot's Bolt multiplier reaches the game's economy config when a level loads it
+    game.load_config("AAAA000000000001", "LevelEconomyDataConfig", BoltMultiplier=1.0, ChallengeBoltMultiplier=1.0)
+    game.frame(120)
+    assert game.config("AAAA000000000001")["BoltMultiplier"] == 2.0
+
+    # the game's scripts are loaded again (the options are gone): the client sends them again
+    game.eval("(function() AP_BRIDGE.options = {}; AP_BRIDGE.econ.written = {} end)()")
+    game.load_config("AAAA000000000001", "LevelEconomyDataConfig", BoltMultiplier=1.0, ChallengeBoltMultiplier=1.0)
+    await ctx.tick()
+    assert game.config("AAAA000000000001")["BoltMultiplier"] == 2.0
 
     # the final battle is the goal
     game.eval("RANDO.on_mission_state('MIS_MEGA_FINALE', 4)")
