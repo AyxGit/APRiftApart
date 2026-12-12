@@ -2,7 +2,8 @@
 
     python tools/build_apworld.py
 
-An .apworld is a zip holding the world's folder. Tests and caches are left out.
+An .apworld is a zip holding the world's folder. Tests and caches are left out. Like Archipelago's own
+"Build APWorlds" launcher tool, it adds the container fields Archipelago checks to the packed archipelago.json.
 """
 
 from __future__ import annotations
@@ -17,6 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 WORLD = ROOT / "worlds" / "rac_rift_apart"
 DIST = ROOT / "dist"
 SKIP_DIRS = {"__pycache__", "test"}
+# what Archipelago 0.6.x writes for an APWorldContainer (worlds/Files.py): a packed manifest without these is
+# reported as invalid, and Archipelago 0.7.0 refuses it
+CONTAINER_FIELDS = {"compatible_version": 7, "version": 7}
 
 
 def main() -> int:
@@ -28,7 +32,10 @@ def main() -> int:
             relative = path.relative_to(WORLD)
             if path.is_dir() or SKIP_DIRS & set(relative.parts) or path.suffix in (".pyc", ".pyo"):
                 continue
+            if relative.as_posix() == "archipelago.json":
+                continue
             apworld.write(path, f"{WORLD.name}/{relative.as_posix()}")
+        apworld.writestr(f"{WORLD.name}/archipelago.json", json.dumps({**manifest, **CONTAINER_FIELDS}, indent=4))
     shutil.copy2(ROOT / "lua" / "20_ap_bridge.lua", DIST / "20_ap_bridge.lua")
     print(f"wrote {target.relative_to(ROOT)} (world {manifest['world_version']}) and dist/20_ap_bridge.lua")
     return 0
