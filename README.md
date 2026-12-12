@@ -6,7 +6,8 @@ MegaRay.
 
 > **Status: early, untested in the game.** The Archipelago world generates and passes Archipelago's tests, and the
 > game-side bridge runs against RatchetRA's real Lua scripts in a test harness, but nobody has played a multiworld
-> with it yet. Expect rough edges, and please report what you find.
+> with it yet. Expect rough edges, and please report what you find. Have the game? The
+> **[playtest checklist](PLAYTEST.md)** covers what needs checking in about an hour.
 
 ## How it works
 
@@ -34,13 +35,14 @@ item you get, including your starting items, comes from the Archipelago server.
   (Zurkie's Battleplex cups, Trudi on Sargasso, the Chef on Blizar Prime, the Map-O-Matic on Ardolis), 27 armor pods,
   10 Spybots and 12 Lorbs. Optionally, weapon level-ups (levels 2-5 of every weapon) and hero level-ups (2-20).
 - **Items:** 10 planet Coordinates, weapons (20, or 29 with ARSENAL_RESTORED), 20 Omega upgrades, gadgets (Box
-  Breaker, Glitch, Omniglove), 21 armor pieces, and Bolts and Raritanium as filler.
+  Breaker, Glitch, Omniglove), 21 armor pieces, and Bolts and Raritanium as filler, with weapon XP as an option.
 - **Progressive weapons (option):** as in the Ratchet & Clank 3 world, each weapon becomes a stack of Progressive
   items. The first gives the weapon, each further one lets it reach one more level, and the last gives its Omega
   upgrade. A capped weapon's XP is held and handed back with its next Progressive item.
 - **Multipliers (option):** Bolts, Raritanium, weapon XP and hero XP, through the game's own economy settings (the
   ones Challenge Mode raises), outside Challenge Mode too.
 - **Goal:** defeat Emperor Nefarious, or collect a number of Gold Bolts.
+- **Tracker:** [Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases) support, without a YAML.
 
 Planet Coordinates gate the planets, following RatchetRA's planet-shuffle (hub) model: you start with Corson V,
 Nefarious City and Scarstu Debris Field, and Nefarious City's story opens the rest of the galaxy. The full list of
@@ -73,8 +75,8 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 - Two Gold Bolts need the speetle or the dragon mount, which RatchetRA does not model; they only hold
   non-progression items.
 - Ms. Zurkon's weapon shop is closed (RatchetRA's `shop_weapons = 0`), because its stock would bypass the item pool.
-- The 0.2.0 options (level checks, progressive weapon caps, multipliers) use game events, a config and weapon XP that
-  nobody has driven through rivet_hook yet. The level cap holds a weapon's XP back through RatchetRA's weapon records:
+- The 0.2.0 options (level checks, progressive weapon caps, multipliers) and 0.3.0's weapon XP items use game
+  events, a config and weapon XP that nobody has driven through rivet_hook yet. The level cap holds a weapon's XP back through RatchetRA's weapon records:
   whether the level shown drops back at once is not known. rivet_hook cannot reach the game's own XP table
   (`WeaponConfig.LevelList` is an array of structs), so the cap cannot be set there.
 - Without RatchetRA's companion, progress is not saved between game sessions (`/unsaved` in the client starts
@@ -91,6 +93,7 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 | `tools/build_data.py` | Regenerates `data.py` from a RatchetRA checkout; IDs stay fixed in `tools/ids.json` |
 | `tools/build_apworld.py` | Packs the world into `rac_rift_apart.apworld` |
 | `tests/` | Runs RatchetRA's Lua scripts with the bridge in an embedded Lua 5.4 and drives them with the client |
+| `PLAYTEST.md` | What to check in the game, step by step, and what to send back |
 
 ## Testing
 

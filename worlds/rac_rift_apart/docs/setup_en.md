@@ -64,6 +64,8 @@ The client log tells you what it is waiting for. Useful commands:
 | `/game` | What the game reports: RatchetRA version, seed, items received, locations checked, and whether the multipliers and progressive weapon caps are active |
 | `/unsaved` | Start without the companion. Progress is then **not** saved between game sessions |
 | `/resync` | Send every checked location to the server again |
+| `/report` | Save a report of what the game side sees (for bug reports and playtests) to Archipelago's `logs` folder |
+| `/debug on` | Write every action of the game bridge to rivet_hook's log (`/debug off` stops it) |
 
 ### Things to know
 
@@ -89,5 +91,6 @@ The client log tells you what it is waiting for. Useful commands:
 | `waiting for RatchetRA's companion` | Start `Start-Companion.bat`, or type `/unsaved`. |
 | `RatchetRA could not make the seed` | Look in rivet_hook's log for `RANDO-SEED` lines and report them. |
 
-rivet_hook's log and RatchetRA's companion window show more detail. When reporting a problem, include both, and the
-client's log from Archipelago's `logs` folder.
+rivet_hook's log and RatchetRA's companion window show more detail. When reporting a problem, type `/report` in the
+client and include the report it saves and the client's log (both in Archipelago's `logs` folder), and rivet_hook's
+log (`rivet.log` in the game folder: copy it before restarting the game, which starts a new one).

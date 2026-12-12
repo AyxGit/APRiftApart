@@ -169,6 +169,7 @@ class Game:
 
     def set_xp(self, weapon: str, value: int) -> None:
         self.h.xp[weapon] = value
+        self.lua.execute(f"RANDO_OMEGA.inv.records['{weapon}'] = RANDO_OMEGA.inv.records['{weapon}'] or {{}}")
 
     def xp(self, weapon: str) -> int:
         return self.h.xp[weapon]

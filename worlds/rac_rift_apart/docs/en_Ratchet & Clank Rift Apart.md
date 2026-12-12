@@ -24,7 +24,7 @@ come from those planets' stories, as in the base game; Viceron needs both.
 - Or, with `progressive_weapons`, a stack of **Progressive** items per weapon instead of the two above (see below)
 - Gadgets: Box Breaker, Glitch, Omniglove
 - 21 armor pieces
-- Bolts and Raritanium
+- Bolts and Raritanium, and optionally weapon XP (2000, 5000 or 10000 at a time)
 
 Hoverboots and the Map-O-Matic are always given at the start, along with a few random weapons (option).
 
@@ -73,6 +73,11 @@ economy multipliers (its `LevelEconomyDataConfig`, the setting Challenge Mode ra
 apply to what you pick up and earn in the game; whether they also apply to Bolts and Raritanium received from
 Archipelago is not known yet.
 
+## Is there a tracker?
+
+[Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases) works without your YAML: it rebuilds your
+slot from what the server knows about it, and shows the locations you can reach with the items you have.
+
 ## What is the goal?
 
 Either defeat **Emperor Nefarious** in the final battle (the default), or collect a set number of **Gold Bolts**.
@@ -95,6 +100,7 @@ name of the player who found them.
 | `starting_weapons` | 2 | Random weapons to start with (0-4) |
 | `extra_starting_coordinates` | 0 | Extra planets open from the start (0-7) |
 | `bolts_percent` | 60 | Share of filler that is Bolts; the rest is Raritanium |
+| `weapon_xp_percent` | 0 | Share of filler that is weapon XP (0-100), taken before Bolts and Raritanium. Ignored with `progressive_weapons` |
 | `progressive_weapons` | `off` | `off`, or `manual_leveling`: Progressive items per weapon (see above) |
 | `weapon_level_checks` | `off` | `off`, or `up_to_level_2` ... `up_to_level_5`: weapon level-ups are locations |
 | `hero_level_checks` | 0 | Hero level-ups that are locations (0-19: levels 2 to this + 1); filler only |
@@ -112,3 +118,7 @@ The 0.2.0 options rely on parts of the game nobody has tried through rivet_hook 
 config the multipliers write, and the weapon XP the level cap holds back (it works through RatchetRA's weapon records,
 and until RatchetRA has found them, weapons level as normal and only their level checks wait). The client's `/game`
 command says whether the multipliers and caps are active.
+
+Weapon XP items (`weapon_xp_percent`) are given the way RatchetRA gives its own XP rewards: to an Omega weapon you
+hold first, otherwise to the weapon you hold with the least XP. Whether the level shown follows at once or at the
+weapon's next kill is not known yet.

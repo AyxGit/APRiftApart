@@ -12,11 +12,15 @@ lua/20_ap_bridge.lua (installed next to RatchetRA's scripts) answers. Every seco
 Level-up checks, progressive weapon caps and the slot's multipliers (world 0.2.0) live in the bridge: the client passes
 the slot's options with ap_set_seed, Progressive items go through ap_receive like any other item, and the level-ups
 come back with the other checks.
+
+For playtests (world 0.3.0): /debug turns the bridge's trace on (every action it takes goes to rivet.log), and /report
+saves what the bridge sees and reads from the game, with this client's side, to a file in Archipelago's logs folder.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from typing import Any
 
@@ -29,7 +33,7 @@ from .bridge import DEFAULT_PIPE, BridgeError, LuaError, RivetBridge, parse_stat
 from .items import GAME_NAME, ITEM_ID_TO_KEY
 from .locations import LOCATION_KEY_TO_ID, LOCATIONS
 
-PROTOCOL = "2"
+PROTOCOL = "3"
 MULTIPLIERS = ("bolt_multiplier", "raritanium_multiplier", "weapon_xp_multiplier", "hero_xp_multiplier")
 POLL_SECONDS = 1.0
 ITEMS_PER_CALL = 20
@@ -98,6 +102,22 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
         logger.info("Starting without the companion as soon as the seed is ready.")
         return True
 
+    def _cmd_debug(self, setting: str = "") -> bool:
+        """Turn the game's debug trace on or off (/debug on, /debug off): every action of the bridge goes to rivet.log."""
+        setting = setting.lower()
+        if setting not in ("", "on", "off"):
+            logger.info("Usage: /debug on, or /debug off")
+            return False
+        self.ctx.want_debug = (setting == "on") if setting else not self.ctx.want_debug
+        logger.info(f"Debug trace {'on: every action of the game bridge goes to rivet.log' if self.ctx.want_debug else 'off'}.")
+        return True
+
+    def _cmd_report(self) -> bool:
+        """Save a playtest report: what the game bridge sees, reads from the game and did last."""
+        self.ctx.want_report = True
+        logger.info("Asking the game for a report.")
+        return True
+
     def _cmd_resync(self) -> bool:
         """Send every checked location to the server again."""
         self.ctx.sent_keys.clear()
@@ -125,6 +145,9 @@ class RiftApartContext(CommonContext):
         self.restoring_since: float | None = None
         self.options_sent = False         # the slot's options reached the game's bridge (ap_set_seed)
         self.last_econ_error = ""
+        self.want_debug = False           # /debug: the bridge's trace (ap_status says whether it is on)
+        self.want_report = False          # /report: asked for, answered at the next poll
+        self.report_dir: str | None = None    # where reports go (default: Archipelago's logs folder)
 
     # ------------------------------------------------------------------ server
     async def server_auth(self, password_requested: bool = False) -> None:
@@ -200,6 +223,7 @@ class RiftApartContext(CommonContext):
             self.problem(f"The game's bridge speaks protocol {status.get('protocol')}, this client {PROTOCOL}: "
                          f"install the matching lua/20_ap_bridge.lua.")
             return
+        await self.playtest_requests(status)
 
         state = status.get("state", "")
         if self.seed_text is None:
@@ -245,6 +269,47 @@ class RiftApartContext(CommonContext):
         await self.give_items(int(status.get("received", "0")))
         await self.check_goal(status)
         await self.show_messages()
+
+    async def playtest_requests(self, status: dict[str, str]) -> None:
+        """/debug and /report, whatever state the game is in (a report is most useful when something is stuck)."""
+        if status.get("state") == "no_ratchetra":
+            if self.want_report:
+                self.want_report = False
+                logger.warning("No report: RatchetRA's scripts are not loaded in the game.")
+            return
+        if (status.get("debug") == "on") != self.want_debug:
+            answer = await self.game_call("ap_debug", "on" if self.want_debug else "off")
+            self.game_status["debug"] = answer
+        if self.want_report:
+            self.want_report = False
+            self.save_report(await self.game_call("ap_report"))
+
+    def save_report(self, game_report: str) -> str:
+        """Write the game's report, with this client's side, to a file; returns its path."""
+        from . import WORLD_VERSION
+        connected = bool(self.server and self.server.socket and not self.server.socket.closed)
+        lines = [
+            f"Ratchet & Clank: Rift Apart client {WORLD_VERSION} (protocol {PROTOCOL}), Archipelago "
+            f"{Utils.__version__}, report of {time.strftime('%Y-%m-%d %H:%M:%S')}",
+            f"server {'connected' if connected else 'not connected'}; slot made by world "
+            f"{self.slot_data.get('world_version', '-')} for RatchetRA kit {self.slot_data.get('ratchetra_kit', '-')}",
+            f"items from the server {len(self.items_received)}; locations checked on the server "
+            f"{len(self.checked_locations)} of {len(self.server_locations)}; sent by this client {len(self.sent_keys)}",
+            "slot options: " + ", ".join(f"{k}={v}" for k, v in sorted(self.slot_data.items())
+                                         if not isinstance(v, (dict, list))),
+            "game status: " + ";".join(f"{k}={v}" for k, v in self.game_status.items()),
+            "",
+            game_report,
+        ]
+        folder = self.report_dir or Utils.user_path("logs")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, f"RiftApart_report_{time.strftime('%Y%m%d_%H%M%S')}.txt")
+        with open(path, "w", encoding="utf-8") as file:
+            file.write("\n".join(lines) + "\n")
+        for line in game_report.splitlines():
+            logger.info(line)
+        logger.info(f"Report saved to {path}. Send it with rivet.log from the game folder.")
+        return path
 
     def wants_economy(self) -> bool:
         return any(self.slot_data.get(k, 1) != 1 for k in MULTIPLIERS)

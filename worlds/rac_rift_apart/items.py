@@ -48,6 +48,7 @@ ITEM_GROUPS: dict[str, set[str]] = {
     "Armor": {i.name for i in ITEMS.values() if i.category == "armor"},
     "Bolts": {i.name for i in ITEMS.values() if i.key.startswith("filler:bolts:")},
     "Raritanium": {i.name for i in ITEMS.values() if i.key.startswith("filler:raritanium:")},
+    "Weapon XP": {i.name for i in ITEMS.values() if i.key.startswith("filler:xp:")},
 }
 
 
@@ -122,9 +123,13 @@ def item_pool_keys(world: RiftApartWorld) -> list[str]:
 
 
 def pick_filler(world: RiftApartWorld) -> str:
-    """A random currency filler key, Bolts or Raritanium as bolts_percent says."""
+    """A random filler key: weapon XP as weapon_xp_percent says (never with progressive weapons), then Bolts or
+    Raritanium as bolts_percent says."""
     bolts = [k for k in FILLER_KEYS if k.startswith("filler:bolts:")]
     raritanium = [k for k in FILLER_KEYS if k.startswith("filler:raritanium:")]
+    xp = [k for k in FILLER_KEYS if k.startswith("filler:xp:")]
+    if not progressive(world) and world.random.randrange(100) < world.options.weapon_xp_percent:
+        return world.random.choice(xp)
     if world.random.randrange(100) < world.options.bolts_percent:
         return world.random.choice(bolts)
     return world.random.choice(raritanium)

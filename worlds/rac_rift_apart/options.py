@@ -71,6 +71,16 @@ class BoltsPercent(Range):
     default = 60
 
 
+class WeaponXPPercent(Range):
+    """Of the filler items, the share that is weapon XP (2000 to 10000 at a time), before Bolts and Raritanium are
+    shared out. RatchetRA gives it to an Omega weapon you hold first, otherwise to the weapon you hold with the least
+    XP. Ignored with progressive_weapons, whose level caps would only hold it back."""
+    display_name = "Weapon XP Percent"
+    range_start = 0
+    range_end = 100
+    default = 0
+
+
 class ProgressiveWeapons(Choice):
     """Each weapon becomes a stack of Progressive items, as in the Ratchet & Clank 3 world.
     off: a weapon is one item, and it levels up as in the normal game.
@@ -143,6 +153,7 @@ class RiftApartOptions(PerGameCommonOptions):
     starting_weapons: StartingWeapons
     extra_starting_coordinates: ExtraStartingCoordinates
     bolts_percent: BoltsPercent
+    weapon_xp_percent: WeaponXPPercent
     progressive_weapons: ProgressiveWeapons
     weapon_level_checks: WeaponLevelChecks
     hero_level_checks: HeroLevelChecks

@@ -5,7 +5,7 @@ from collections import Counter
 from BaseClasses import CollectionState, ItemClassification, LocationProgressType
 
 from . import RiftApartTestBase
-from .. import data
+from .. import WORLD_VERSION, data
 from ..items import ITEMS, MAX_LEVEL, PROGRESSIVE_OF, copies_for_level, full_steps, steps, weapon_keys
 from ..locations import LOCATIONS
 
@@ -31,7 +31,7 @@ class TestNoLevelChecksByDefault(RiftApartTestBase):
 
     def test_slot_data_defaults(self) -> None:
         slot = self.world.fill_slot_data()
-        self.assertEqual(slot["world_version"], "0.2.0")
+        self.assertEqual(slot["world_version"], WORLD_VERSION)
         for key in ("bolt_multiplier", "raritanium_multiplier", "weapon_xp_multiplier", "hero_xp_multiplier"):
             self.assertEqual(slot[key], 1)
         self.assertEqual(slot["progressive_weapons"], 0)
@@ -54,11 +54,15 @@ class TestWeaponLevels(RiftApartTestBase):
                 self.assertNotIn(LOCATIONS[f"weaponlevel:{key.split(':', 1)[1]}:2"].name, names)
 
     def test_level_needs_the_weapon(self) -> None:
+        # a weapon this slot does not start with (starting_weapons picks at random)
+        start = start_counts(self)
+        name = next(ITEMS[w].name for w in weapon_keys(self.world)
+                    if w != "weapon:burst_pistol" and ITEMS[w].name not in start)
         state = CollectionState(self.multiworld)
-        enforcer_level = self.multiworld.get_location("Enforcer: Level 3", self.player)
-        self.assertFalse(enforcer_level.can_reach(state))
-        state.collect(self.world.create_item("Enforcer"), True)
-        self.assertTrue(enforcer_level.can_reach(state))
+        level = self.multiworld.get_location(f"{name}: Level 3", self.player)
+        self.assertFalse(level.can_reach(state))
+        state.collect(self.world.create_item(name), True)
+        self.assertTrue(level.can_reach(state))
 
     def test_weapons_with_level_checks_are_progression(self) -> None:
         for item in self.multiworld.itempool:

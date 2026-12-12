@@ -430,3 +430,102 @@ def test_progressive_copies_are_saved() -> None:
     later.run_until(lambda: status(later)["state"] != "generating")
     assert later.eval(f"rando_import_state((function() {exported} end)())") is True
     assert later.eval("AP_BRIDGE.cap('weapon:enforcer')") == 2
+
+
+# ---------------------------------------------------------------------------------------------- 0.3.0: weapon XP items
+def omega_xp_request(game: Game, answer: str) -> None:
+    """RatchetRA's Omega module, as far as a weapon XP reward needs it (17_rando_omega.lua O.xp_request)."""
+    game.lua.execute(f"""
+        RANDO_OMEGA = RANDO_OMEGA or {{}}
+        HARNESS.xp_requests = {{}}
+        RANDO_OMEGA.xp_request = function(lid, amount)
+          HARNESS.xp_requests[#HARNESS.xp_requests + 1] = lid .. "=" .. amount
+          return "{answer}"
+        end
+    """)
+
+
+def test_weapon_xp_item_is_ratchetras_xp_reward(game: Game) -> None:
+    omega_xp_request(game, "queued")
+    assert game.call("ap_receive", 1, [["filler:xp:5000", "Bob"]]) == "1"
+    # queued like RatchetRA's own XP rewards, under the item's number: its Omega module gives it to a weapon you hold
+    assert game.eval("RANDO.state.xp_pending['ap:1']") == 5000
+    assert list(game.h.xp_requests.values()) == ["ap:1=5000"]
+    assert any("From Bob: 5000 weapon XP - goes to a weapon you hold" in n for n in game.notices)
+    # no currency, no item
+    assert game.eval("#(RANDO.state.currency_queue or {})") == 0
+    assert game.eval("next(RANDO.state.inventory)") is None
+    # the same item number again (a reconnect) is not given twice
+    assert game.call("ap_receive", 1, [["filler:xp:5000", "Bob"]]) == "1"
+    assert list(game.h.xp_requests.values()) == ["ap:1=5000"]
+
+
+def test_weapon_xp_item_already_given_is_not_queued_again(game: Game) -> None:
+    omega_xp_request(game, "queued")
+    game.lua.execute("RANDO.state.xp_done = { ['ap:1'] = { w = 'enforcer', amount = 2000 } }")
+    assert game.call("ap_receive", 1, [["filler:xp:2000", ""]]) == "1"
+    assert game.eval("RANDO.state.xp_pending['ap:1']") is None
+
+
+def test_weapon_xp_item_without_ratchetras_omega_module(game: Game) -> None:
+    assert game.eval("RANDO_OMEGA") is None
+    assert game.call("ap_receive", 1, [["filler:xp:2000", ""]]) == "1"
+    assert game.eval("RANDO.state.xp_pending['ap:1']") == 2000       # kept, in case the module is installed later
+    assert any("17_rando_omega.lua is not installed" in n for n in game.notices)
+
+
+# ---------------------------------------------------------------------------------------------- 0.3.0: diagnostics
+def test_report_says_what_the_bridge_saw(game: Game) -> None:
+    game.load_config("AAAA000000000001", "LevelEconomyDataConfig", **ECONOMY)
+    game.call("ap_set_seed", SEED, MULTIPLIED)
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=1, NewLevel=2, CurrentXP=1200)
+    receive(game, "access:savali")
+    report = game.call("ap_report")
+    assert report.startswith("APRiftApart bridge 0.3.0 (protocol 3)")
+    assert "state ready, seed " + SEED in report
+    assert "WeaponLevelUpEvent: 1 seen (last: CurrentXP=1200, NewLevel=2, PrevLevel=1, WeaponName=WEAPON_ENFORCER)" \
+        in report
+    assert "HeroLevelUpBeginEvent: 0 seen" in report
+    assert "checked 0 RatchetRA locations and 1 level-ups; items given 1" in report
+    assert "AAAA000000000001: BoltMultiplier=3.0 (authored 1.0)" in report
+    assert "weapon records: no weapon records yet" in report
+    # the last actions, oldest first
+    actions = report.split("== last actions (oldest first)")[1]
+    assert actions.index("event WeaponLevelUpEvent") < actions.index("level checks weaponlevel:enforcer:2") \
+        < actions.index("item 1 access:savali")
+    assert "(this section failed" not in report
+
+
+def test_report_before_the_seed_exists() -> None:
+    fresh = Game(RATCHETRA)
+    report = fresh.call("ap_report")
+    assert "state waiting, seed -" in report
+    assert "options from the client\n  none yet" in report
+    assert "(this section failed" not in report
+
+
+def test_report_lists_capped_weapons() -> None:
+    game = progressive_game()
+    receive(game, "progressive:enforcer", "progressive:enforcer")
+    game.set_xp("enforcer", 3500)
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=2, NewLevel=3, CurrentXP=3500)
+    report = game.call("ap_report")
+    assert "weapon records: found\n  held: enforcer 0 XP" in report
+    assert "weapon:enforcer: copies 2 of 6, cap 2" in report
+    assert "held weapon:enforcer XP 3500 -> 0" in report
+
+
+def test_debug_trace_goes_to_rivet_log(game: Game) -> None:
+    assert status(game)["debug"] == "off"
+    game.fire("HeroLevelUpBeginEvent", Level=2)
+    assert not any("[debug]" in line for line in game.logs)
+    assert game.call("ap_debug", "on") == "on"
+    assert status(game)["debug"] == "on"
+    game.fire("HeroLevelUpBeginEvent", Level=3)
+    traced = [line for line in game.logs if "[debug]" in line]
+    assert any("event HeroLevelUpBeginEvent Level=3" in line for line in traced)
+    assert any("level checks herolevel:3" in line for line in traced)
+    assert game.call("ap_debug", "off") == "off"
+    count = len(game.logs)
+    game.fire("HeroLevelUpBeginEvent", Level=4)
+    assert not any("[debug]" in line for line in game.logs[count:])

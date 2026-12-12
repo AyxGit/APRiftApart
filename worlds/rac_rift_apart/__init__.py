@@ -17,7 +17,7 @@ from .locations import LOCATION_GROUPS, LOCATION_NAME_TO_ID, LOCATIONS, SEGMENTS
 from .options import RiftApartOptions
 from .regions import create_regions, set_completion
 
-WORLD_VERSION = "0.2.0"
+WORLD_VERSION = "0.3.0"
 
 
 def launch_client(*args: str) -> None:
@@ -57,15 +57,37 @@ class RiftApartWorld(World):
     location_name_to_id: ClassVar[dict[str, int]] = LOCATION_NAME_TO_ID
     item_name_groups = ITEM_GROUPS
     location_name_groups = LOCATION_GROUPS
+    # Universal Tracker regenerates this slot from its slot data alone (see apply_tracker_slot_data)
+    ut_can_gen_without_yaml = True
 
     def __init__(self, multiworld, player: int) -> None:
         super().__init__(multiworld, player)
         self.location_keys: list[str] = []
         self.starting_keys: list[str] = []
         self.progressive_steps = 0         # copies of each Progressive weapon (progressive_weapons); see items.steps
+        self.tracker_steps = 0             # under Universal Tracker: the real slot's progressive_steps
+
+    # ------------------------------------------------------------------ Universal Tracker
+    @staticmethod
+    def interpret_slot_data(slot_data: dict[str, Any]) -> dict[str, Any]:
+        """Universal Tracker: regenerate with the slot data (it comes back in multiworld.re_gen_passthrough)."""
+        return slot_data
+
+    def apply_tracker_slot_data(self) -> None:
+        """Under Universal Tracker, take the real slot's options, and the Progressive step count it ended up with
+        (fewer when its pool was crowded). Slot data of an older world version keeps the defaults of what it lacks,
+        which are that version's behaviour."""
+        slot_data = (getattr(self.multiworld, "re_gen_passthrough", None) or {}).get(self.game)
+        if not slot_data:
+            return
+        for name, option_type in self.options_dataclass.type_hints.items():
+            if name in slot_data:
+                setattr(self.options, name, option_type.from_any(slot_data[name]))
+        self.tracker_steps = max((slot_data.get("progressive_steps") or {}).values(), default=0)
 
     # ------------------------------------------------------------------ generation
     def generate_early(self) -> None:
+        self.apply_tracker_slot_data()
         start = [f"access:{SEGMENTS[seg]['planet']}" for seg in data.HUB_START]
         start += list(data.ALWAYS_START)
 
@@ -125,10 +147,15 @@ class RiftApartWorld(World):
             self.random.shuffle(omega)
             while not fits(pool) and omega:
                 pool.remove(omega.pop())
-        if len(pool) > room:
+        if self.tracker_steps:
+            self.progressive_steps = self.tracker_steps
+            pool = self.make_pool(dropped)
+        if getattr(self.multiworld, "generation_is_fake", False):
+            pool = pool[:room]          # Universal Tracker only needs the locations and their rules
+        elif len(pool) > room:
             raise OptionError(f"{self.player_name}: {len(pool)} items do not fit in {room} locations; turn on "
                               f"armor_pods, collectibles or weapon_level_checks, or turn off arsenal_restored_weapons")
-        if not fits(pool):
+        elif not fits(pool):
             raise OptionError(f"{self.player_name}: {filler_only} locations only take filler, but too few filler "
                               f"items fit; lower hero_level_checks or turn off collectibles")
 
@@ -176,6 +203,10 @@ class RiftApartWorld(World):
             "ratchetra_kit": data.RATCHETRA_KIT,
             "goal": self.options.goal.current_key,
             "gold_bolts_required": self.options.gold_bolts_required.value,
+            "starting_weapons": self.options.starting_weapons.value,
+            "extra_starting_coordinates": self.options.extra_starting_coordinates.value,
+            "bolts_percent": self.options.bolts_percent.value,
+            "weapon_xp_percent": self.options.weapon_xp_percent.value,
             "omega_weapons": bool(self.options.omega_weapons),
             "arsenal_restored_weapons": bool(self.options.arsenal_restored_weapons),
             "armor_pods": bool(self.options.armor_pods),

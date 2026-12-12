@@ -23,18 +23,61 @@
 --   * 0.2.0: multipliers. The game's LevelEconomyDataConfig holds its Bolts, Raritanium, weapon XP and hero XP
 --     multipliers (normal and Challenge Mode). The slot's multipliers are written over the authored values with
 --     rivet.config_set, again whenever a level load brings the config back with its authored values.
+--   * 0.3.0: weapon XP items ("filler:xp:<amount>"), given through RatchetRA's own weapon XP rewards.
+--   * 0.3.0: diagnostics for playtests. The bridge counts the game events it uses and keeps its last actions;
+--     ap_report returns all of it with what it reads from the game, ap_debug writes every action to rivet.log.
 --
 -- The client talks to this file through rivet_hook's pipe bridge ([bridge] enabled = true in rivet.toml) with
 -- script.exec. Every function the client calls starts with ap_ and returns a string.
 
 AP_BRIDGE = AP_BRIDGE or {}
 local A = AP_BRIDGE
-A.VERSION = "0.2.0"
-A.PROTOCOL = 2
+A.VERSION = "0.3.0"
+A.PROTOCOL = 3
 A.WRITTEN_FOR_KIT = "10.0.39"       -- RatchetRA v0.75
 
 local function log(...) pcall(rivet.log, "[ap]", ...) end
 A.log = log
+
+-- ------------------------------------------------------------------------------------------------------------
+-- diagnostics: the bridge's last actions (always kept, for ap_report) and, with ap_debug, every one in rivet.log
+-- ------------------------------------------------------------------------------------------------------------
+A.debug = false
+A.NOTES_MAX = 60
+A.notes = {}             -- the last A.NOTES_MAX actions, oldest first
+A.seen = {}              -- event class -> { count = n, last = "Field=value, ..." }
+function A.trace(...)
+  local parts = {}
+  for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
+  local ok, t = pcall(rivet.time)
+  local line = string.format("[%.1fs] %s", (ok and tonumber(t)) or 0, table.concat(parts, " "))
+  A.notes[#A.notes + 1] = line
+  if #A.notes > A.NOTES_MAX then table.remove(A.notes, 1) end
+  if A.debug then log("[debug]", line) end
+end
+-- an event's fields as one line, nested tables flattened ("Destination.Position.X=10"), sorted, at most 400 chars
+function A.describe(fields)
+  local out = {}
+  local function walk(t, prefix, depth)
+    for k, v in pairs(t) do
+      local name = prefix .. tostring(k)
+      if type(v) == "table" and depth < 3 then walk(v, name .. ".", depth + 1)
+      else out[#out + 1] = name .. "=" .. tostring(v) end
+    end
+  end
+  if type(fields) == "table" then walk(fields, "", 0) end
+  table.sort(out)
+  local text = table.concat(out, ", ")
+  return #text > 400 and (text:sub(1, 397) .. "...") or text
+end
+-- a game event the bridge uses, counted (with its fields) before anything is done with it
+function A.saw(class, fields)
+  local e = A.seen[class] or { count = 0 }
+  A.seen[class] = e
+  e.count = e.count + 1
+  e.last = A.describe(fields)
+  A.trace("event", class, e.last)
+end
 
 local R, DB, GEN = RANDO, RANDO_DATA, RANDO_GEN
 if not (R and DB and GEN and R.collect and R.grant and GEN.generate and rando_use_seed) then
@@ -133,6 +176,7 @@ function R.collect(lid, why)
   S.paid[lid] = true           -- RatchetRA never pays its own item here
   S.banked[lid] = nil
   R.mark_changed()
+  A.trace("check", lid, "(" .. tostring(why or (loc and loc.trigger)) .. ")")
   R.history("location " .. lid .. " (" .. tostring(why or (loc and loc.trigger)) .. ") checked for Archipelago")
   R.say("Archipelago: " .. ((loc and loc.name) or lid), { type = "corner", duration = 3 })
   return true
@@ -148,7 +192,9 @@ end
 
 function A.deliver(key, from, index)
   local prefix = (type(from) == "string" and from ~= "") and ("From " .. from .. ": ") or "Archipelago: "
+  A.trace("item", index, tostring(key), "from", tostring(from))
   local kind, amount = GEN.parse_filler(key)
+  if kind == "xp" then return A.deliver_xp(amount, prefix, index) end
   if kind then
     local cur = DB.filler and DB.filler[kind] and DB.filler[kind].item
     local ok = cur and RANDO_REAL and RANDO_REAL.give_currency and RANDO_REAL.give_currency(cur, amount, "ap:" .. index)
@@ -167,6 +213,28 @@ function A.deliver(key, from, index)
   log("RANDO-ERROR item " .. index .. " is unknown to this RatchetRA version: " .. tostring(key))
   R.say(prefix .. "an item this RatchetRA version does not know (" .. tostring(key) .. ")", { type = "corner", duration = 5 })
   return false
+end
+
+
+-- weapon XP (world 0.3.0): RatchetRA's own XP reward, queued in its state.xp_pending under "ap:<item index>".
+-- 17_rando_omega.lua gives it to an Omega weapon you hold first, otherwise to the weapon you hold with the least
+-- XP, and gives it again if a checkpoint load takes it back. Saved with RatchetRA's state, like its own rewards.
+function A.deliver_xp(amount, prefix, index)
+  local S = R.state
+  local lid = "ap:" .. index
+  S.xp_pending = S.xp_pending or {}
+  if not (S.xp_done and S.xp_done[lid]) then S.xp_pending[lid] = amount end
+  local O = RANDO_OMEGA
+  local how = O and O.xp_request and O.xp_request(lid, amount)
+  local note = (how == "queued" and "goes to a weapon you hold")
+            or (how == "waits" and "given once your weapons are found")
+            or (how == "off" and "not given: omega_runtime is off in 04_rando_settings.lua")
+            or "not given: RatchetRA's 17_rando_omega.lua is not installed"
+  A.trace("weapon XP", lid, amount, tostring(how))
+  R.history(string.format("Archipelago item %d: %d weapon XP (%s)", index, amount, note))
+  R.say(prefix .. string.format("%d weapon XP - %s", amount, note), { type = "corner", duration = 4 })
+  R.mark_changed()
+  return true
 end
 
 
@@ -218,6 +286,7 @@ function A.record_levels(prefix, level, label)
   end
   if new > 0 then
     R.mark_changed()
+    A.trace("level checks", prefix .. level, new, "new")
     R.history(string.format("%s reached level %d: checked for Archipelago", label, level))
     R.say(string.format("Archipelago: %s level %d", label, level), { type = "corner", duration = 3 })
   end
@@ -308,6 +377,7 @@ function A.hold(w, level, xp)
     st.bank = st.bank + (now - st.floor)
     st.held = true
     R.mark_changed()
+    A.trace("held", w, "XP", now, "->", st.floor, "bank", st.bank)
     return true
   end
   return false
@@ -331,12 +401,14 @@ function A.on_weapon_level(fields)
   local cap = A.cap(key)
   local st = A.wxp(key)
   local xp = math.tointeger(tonumber(fields.CurrentXP)) or 0
+  A.trace("weapon level-up", key, level, "xp", xp, "cap", tostring(cap), "level", st.level, "floor", st.floor)
   if cap and level > cap then
     if A.hold(key, level, xp) then
       R.say(string.format("Archipelago: %s is capped at level %d until its next Progressive item", label, cap),
             { type = "corner", duration = 4 })
       level = st.level                          -- back where the held level began
     else
+      A.trace("cap not held (no XP access):", key, "stays at level", level, "in the game")
       st.seen = math.max(st.seen or 1, level)   -- the game keeps the level: checked once the cap allows it
       level = cap
       st.level = math.max(st.level, cap)
@@ -358,8 +430,8 @@ function A.on_hero_level(fields)
 end
 
 if R.subscribe then
-  R.subscribe("WeaponLevelUpEvent", function(ev) A.on_weapon_level(ev.fields) end)
-  R.subscribe("HeroLevelUpBeginEvent", function(ev) A.on_hero_level(ev.fields) end)
+  R.subscribe("WeaponLevelUpEvent", function(ev) A.saw("WeaponLevelUpEvent", ev.fields); A.on_weapon_level(ev.fields) end)
+  R.subscribe("HeroLevelUpBeginEvent", function(ev) A.saw("HeroLevelUpBeginEvent", ev.fields); A.on_hero_level(ev.fields) end)
 end
 
 -- a Progressive item arrives (A.deliver)
@@ -402,6 +474,7 @@ function A.cap_pass()
       if now and now > st.floor and A.write_xp(w, st.floor) then
         st.bank = st.bank + (now - st.floor)
         R.mark_changed()
+        A.trace("held", w, "XP", now, "->", st.floor, "bank", st.bank)
       end
     elseif (st.bank or 0) > 0 and not st.held and cap and st.level >= cap then
       st.held = true                            -- at the new cap: the rest waits for the next copy
@@ -413,6 +486,7 @@ function A.cap_pass()
         if A.write_xp(w, now + give) then
           st.bank = st.bank - give
           R.mark_changed()
+          A.trace("released", w, "XP", now, "->", now + give, "bank", st.bank)
         end
       end
     end
@@ -482,6 +556,7 @@ function A.apply_economy()
             if okw then
               mine[field] = { base = base, value = value }
               writes = writes + 1
+              A.trace("multiplier", c.id, field, current, "->", value)
             else
               A.econ.error = "rivet.config_set " .. field .. ": " .. tostring(err)
             end
@@ -547,8 +622,8 @@ function A.state_name()
 end
 
 -- protocol=2;bridge=..;kit=..;release=..;state=..;seed=..;received=..;checked=..;complete=0|1;bolts=..;
--- restored=0|1;run=..;econ=off|waiting|on|error;caps=off|waiting|on|error;levels=..[;error=..][;econ_error=..]
--- [;caps_error=..]
+-- restored=0|1;run=..;econ=off|waiting|on|error;caps=off|waiting|on|error;levels=..;debug=on|off[;error=..]
+-- [;econ_error=..][;caps_error=..]
 function ap_status()
   local S = R.state
   local fields = {
@@ -567,6 +642,7 @@ function ap_status()
     "econ=" .. A.economy_state(),
     "caps=" .. A.caps_state(),
     "levels=" .. tostring(S and count(S.ap_levels) or 0),
+    "debug=" .. (A.debug and "on" or "off"),
   }
   if A.gen_error then fields[#fields + 1] = "error=" .. A.gen_error:gsub("[;=]", ",") end
   if A.econ.error then fields[#fields + 1] = "econ_error=" .. A.econ.error:gsub("[;=]", ",") end
@@ -578,6 +654,7 @@ end
 function ap_set_seed(text, options)
   if type(text) ~= "string" or text:sub(1, 3) ~= "ap-" then return "bad seed" end
   if type(options) == "table" then A.options = options end
+  A.trace("seed", text, type(options) == "table" and "with options" or "without options")
   if RANDO_SEED then
     A.seed_text = text
     pcall(A.apply_economy)
@@ -644,6 +721,139 @@ function ap_start_unsaved()
   if not (RANDO_SEED and RANDO_SEED.ap) then return "no seed" end
   if R.restored then return "already started" end
   return tostring(rando_mark_restored())
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- playtest diagnostics
+-- ------------------------------------------------------------------------------------------------------------
+-- ap_debug("on" | "off"): every action of the bridge goes to rivet.log as it happens. Returns "on" or "off".
+function ap_debug(on)
+  A.debug = (on == true or on == "on" or on == 1)
+  log("debug trace " .. (A.debug and "on" or "off"))
+  return A.debug and "on" or "off"
+end
+
+local function yes(v) return v and "yes" or "no" end
+local function sorted(t)
+  local keys = {}
+  for k in pairs(t or {}) do keys[#keys + 1] = k end
+  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+  return keys
+end
+
+-- everything a playtest needs to say what worked: one line per finding, sections that fail say why
+function ap_report()
+  local S = R.state
+  local lines = {}
+  local function add(fmt, ...) lines[#lines + 1] = select("#", ...) > 0 and string.format(fmt, ...) or fmt end
+  local function section(title, fn)
+    add("")
+    add("== " .. title)
+    local ok, err = pcall(fn)
+    if not ok then add("  (this section failed: %s)", tostring(err)) end
+  end
+
+  add("APRiftApart bridge %s (protocol %d), RatchetRA %s (kit %s; written for kit %s)", A.VERSION, A.PROTOCOL,
+      tostring(R.RELEASE), tostring(R.KIT_VERSION), A.WRITTEN_FOR_KIT)
+  add("state %s, seed %s, frames %d, debug trace %s", A.state_name(), tostring(RANDO_SEED and RANDO_SEED.seed or "-"),
+      A.frames, A.debug and "on" or "off")
+
+  section("rivet_hook", function()
+    local fns = {}
+    for _, name in ipairs({ "on_event", "on_frame", "configs", "config", "config_set", "read", "write", "notify" }) do
+      fns[#fns + 1] = name .. " " .. yes(rawget(rivet, name) ~= nil)
+    end
+    add("  functions: %s", table.concat(fns, ", "))
+  end)
+
+  section("save", function()
+    add("  RatchetRA state %s, started %s, restored %s, run %s", yes(S), yes(S and S.started), yes(R.restored),
+        tostring(S and S.run or 0))
+    if S then
+      local levels = 0
+      for _ in pairs(S.ap_levels or {}) do levels = levels + 1 end
+      local collected = 0
+      for _ in pairs(S.collected or {}) do collected = collected + 1 end
+      add("  checked %d RatchetRA locations and %d level-ups; items given %d; Gold Bolts %d", collected, levels,
+          S.ap_received or 0, R.bolts_collected())
+    end
+    if A.gen_error then add("  seed error: %s", A.gen_error) end
+  end)
+
+  section("options from the client", function()
+    local o = A.options or {}
+    local parts = {}
+    for _, k in ipairs(sorted(o)) do
+      local v = o[k]
+      if type(v) == "table" then
+        local n = 0
+        for _ in pairs(v) do n = n + 1 end
+        v = "{" .. n .. " entries}"
+      end
+      parts[#parts + 1] = tostring(k) .. "=" .. tostring(v)
+    end
+    add("  %s", #parts > 0 and table.concat(parts, ", ") or "none yet")
+  end)
+
+  section("game events", function()
+    for _, class in ipairs({ "WeaponLevelUpEvent", "HeroLevelUpBeginEvent" }) do
+      local e = A.seen[class]
+      add("  %s: %d seen%s", class, e and e.count or 0, e and (" (last: " .. e.last .. ")") or "")
+    end
+    add("  waiting for the save to be restored: %d", #A.early_events)
+  end)
+
+  section("multipliers", function()
+    add("  state %s, wanted %s, configs seen %d, writes %d%s", A.economy_state(), yes(A.economy_wanted()),
+        A.econ.configs, A.econ.writes, A.econ.error and (", error: " .. A.econ.error) or "")
+    if rivet.configs and rivet.config then
+      local ok, list = pcall(rivet.configs, A.ECONOMY_CONFIG)
+      for _, c in ipairs(ok and type(list) == "table" and list or {}) do
+        local okc, cfg = pcall(rivet.config, c.id)
+        local parts = {}
+        for _, option in ipairs(sorted(A.ECONOMY)) do
+          for _, field in ipairs(A.ECONOMY[option]) do
+            local done = A.econ.written[c.id] and A.econ.written[c.id][field]
+            parts[#parts + 1] = string.format("%s=%s%s", field, okc and type(cfg) == "table" and tostring(cfg[field]) or "?",
+                                              done and string.format(" (authored %s)", tostring(done.base)) or "")
+          end
+        end
+        add("  %s: %s", tostring(c.id), table.concat(parts, ", "))
+      end
+    end
+  end)
+
+  section("weapons", function()
+    local O, why = A.xp_access()
+    add("  weapon records: %s", O and "found" or tostring(why))
+    if O then
+      local held = {}
+      for _, w in ipairs(sorted(O.inv.records)) do
+        local okh, h = pcall(O.xp_holder, w)
+        if okh and h then held[#held + 1] = string.format("%s %d XP%s", w, h.xp, h.omega and " (Omega)" or "") end
+      end
+      add("  held: %s", #held > 0 and table.concat(held, ", ") or "none found")
+    end
+    local pending, done = 0, 0
+    for lid in pairs(S and S.xp_pending or {}) do if tostring(lid):sub(1, 3) == "ap:" then pending = pending + 1 end end
+    for lid in pairs(S and S.xp_done or {}) do if tostring(lid):sub(1, 3) == "ap:" then done = done + 1 end end
+    add("  weapon XP items: %d waiting, %d given", pending, done)
+    add("  level caps: %s, XP writes %d%s", A.caps_state(), A.caps.writes, A.caps.error and (", error: " .. A.caps.error) or "")
+    if A.progressive() and S then
+      for _, w in ipairs(sorted(S.ap_wxp)) do
+        local st = S.ap_wxp[w]
+        add("  %s: copies %d of %s, cap %s, level %d, floor %d, bank %d, held %s, seen %s", w, A.copies(w),
+            tostring(A.steps(w)), tostring(A.cap(w) or "none"), st.level or 1, st.floor or 0, st.bank or 0,
+            yes(st.held), tostring(st.seen or "-"))
+      end
+    end
+  end)
+
+  section("last actions (oldest first)", function()
+    if #A.notes == 0 then add("  none yet") end
+    for _, line in ipairs(A.notes) do add("  " .. line) end
+  end)
+  return table.concat(lines, "\n")
 end
 
 log("Archipelago bridge " .. A.VERSION .. " loaded (RatchetRA " .. tostring(R.RELEASE) .. ", kit " .. tostring(R.KIT_VERSION) .. ")")

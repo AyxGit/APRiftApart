@@ -67,6 +67,10 @@ FILLER = [
     ("filler:raritanium:50", "50 Raritanium"),
     ("filler:raritanium:150", "150 Raritanium"),
     ("filler:raritanium:300", "300 Raritanium"),
+    # weapon XP, RatchetRA's own reward kind ("filler:xp:<amount>", given by its Omega module to a weapon you hold)
+    ("filler:xp:2000", "2000 Weapon XP"),
+    ("filler:xp:5000", "5000 Weapon XP"),
+    ("filler:xp:10000", "10000 Weapon XP"),
 ]
 
 # Level-up locations, Archipelago's own (RatchetRA has none). The game reports them with WeaponLevelUpEvent

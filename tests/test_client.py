@@ -175,3 +175,43 @@ def test_client_reports_a_missing_bridge(world) -> None:
         return ctx.last_problem
 
     assert "20_ap_bridge.lua is not loaded" in asyncio.run(run())
+
+
+def test_client_debug_and_report(world, tmp_path) -> None:
+    """/debug turns the bridge's trace on (and back on after the game's scripts reload); /report saves a file."""
+    async def run() -> None:
+        from worlds.rac_rift_apart.client import RiftApartCommandProcessor
+
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        ctx.report_dir = str(tmp_path)
+        commands = RiftApartCommandProcessor(ctx)
+
+        # a report works before the seed exists (when something is stuck, that is when it is wanted)
+        commands("/report")
+        await ctx.tick()
+        reports = list(tmp_path.glob("RiftApart_report_*.txt"))
+        assert len(reports) == 1
+        text = reports[0].read_text(encoding="utf-8")
+        assert text.startswith("Ratchet & Clank: Rift Apart client 0.3.0 (protocol 3)")
+        assert "server not connected" in text
+        assert "slot options: " in text and "bolt_multiplier=2" in text
+        assert "APRiftApart bridge 0.3.0 (protocol 3)" in text
+        assert "state waiting" in text
+        assert not ctx.want_report
+
+        commands("/debug on")
+        await ctx.tick()
+        assert "debug=on" in game.call("ap_status")
+        game.eval("AP_BRIDGE.debug == true")
+        # the game's scripts are loaded again: the trace is off there, the client turns it on again
+        game.lua.execute("AP_BRIDGE.debug = false")
+        await ctx.tick()
+        assert "debug=on" in game.call("ap_status")
+        commands("/debug off")
+        await ctx.tick()
+        assert "debug=off" in game.call("ap_status")
+        assert commands("/debug sideways") is False
+        await ctx.shutdown()
+
+    asyncio.run(run())
