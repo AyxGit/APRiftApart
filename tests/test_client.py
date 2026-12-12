@@ -1,0 +1,157 @@
+"""The client's game loop against RatchetRA and the bridge in the Lua harness, with the server side stubbed out.
+
+Needs an Archipelago source checkout (AP_DIR) as well as what lua_harness.py needs.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("lupa")
+
+from lua_harness import ROOT, Game, ratchetra_dir  # noqa: E402
+
+AP_DIR = os.environ.get("AP_DIR")
+RATCHETRA = ratchetra_dir()
+pytestmark = pytest.mark.skipif(not (AP_DIR and RATCHETRA), reason="set AP_DIR and RATCHETRA_DIR")
+
+
+@pytest.fixture(scope="module")
+def world():
+    sys.path.insert(0, AP_DIR)
+    import worlds
+    worlds.__path__.insert(0, str(ROOT / "worlds"))     # this repository's copy of the world wins
+    package = importlib.import_module("worlds.rac_rift_apart")
+    loaded = Path(package.__file__).resolve().parent
+    if not loaded.is_relative_to(ROOT):
+        # the Archipelago checkout has its own copy of the world (for its world tests): fine if it is this code
+        ours = ROOT / "worlds" / "rac_rift_apart"
+        stale = [f.name for f in ours.glob("*.py")
+                 if not (loaded / f.name).is_file() or (loaded / f.name).read_bytes() != f.read_bytes()]
+        if stale:
+            pytest.skip(f"{loaded} holds a different copy of the world ({', '.join(stale)}): update or remove it")
+    # Archipelago built its data package before this world was imported: add it, as an installed world would be
+    worlds.network_data_package["games"][package.RiftApartWorld.game] = \
+        package.RiftApartWorld.get_data_package_data()
+    return package
+
+
+class GameBridge:
+    """Stands in for RivetBridge: the same chunks, run in the harness instead of sent down the pipe."""
+
+    def __init__(self, game: Game) -> None:
+        self.game = game
+
+    def call(self, function: str, *args) -> str:
+        return self.game.call(function, *args)
+
+
+def make_context(world, game: Game):
+    from NetUtils import NetworkItem
+    from worlds.rac_rift_apart.client import RiftApartContext
+
+    ctx = RiftApartContext(None, None)
+    ctx.bridge = GameBridge(game)
+    ctx.slot = 1
+    ctx.seed_name = "98765"
+    ctx.slot_data = {"goal": "emperor_nefarious", "gold_bolts_required": 20, "armor_pods": True,
+                     "collectibles": True, "omega_weapons": True, "arsenal_restored_weapons": False,
+                     "ratchetra_kit": "10.0.39"}
+    ctx.server_locations = set(world.RiftApartWorld.location_name_to_id.values())
+    ctx.player_names = {0: "Archipelago", 1: "Me", 2: "Bob"}
+    from NetUtils import NetworkSlot, SlotType
+    ctx.slot_info = {1: NetworkSlot("Me", ctx.game, SlotType.player),
+                     2: NetworkSlot("Bob", ctx.game, SlotType.player)}
+    ctx.sent_checks = []
+    ctx.sent_messages = []
+
+    async def check_locations(locations):
+        ctx.sent_checks.extend(locations)
+        return set(locations)
+
+    async def send_msgs(msgs):
+        ctx.sent_messages.extend(msgs)
+
+    ctx.check_locations = check_locations
+    ctx.send_msgs = send_msgs
+    ctx.network_item = NetworkItem
+    return ctx
+
+
+def ids(world, *names):
+    table = world.RiftApartWorld.item_name_to_id
+    return [table[n] for n in names]
+
+
+def test_client_plays_a_session(world) -> None:
+    asyncio.run(play_a_session(world))
+
+
+async def play_a_session(world) -> None:
+    game = Game(RATCHETRA)
+    ctx = make_context(world, game)
+    NetworkItem = ctx.network_item
+
+    # first poll: the client names the slot's seed and RatchetRA makes it
+    await ctx.tick()
+    game.frame(5)
+    assert "seed=ap-98765-1" in game.call("ap_status")
+
+    # the companion finds no saved progress; then the starting inventory and two found items arrive
+    game.call("rando_mark_restored")
+    savali, hoverboots, enforcer, bolts = ids(world, "Coordinates: Savali", "Hoverboots", "Enforcer", "2500 Bolts")
+    ctx.items_received = [NetworkItem(hoverboots, -2, 0), NetworkItem(savali, -2, 0),
+                          NetworkItem(enforcer, 1234, 2), NetworkItem(bolts, 77, 1)]
+    await ctx.tick()
+    assert game.eval("RANDO.state.ap_received") == 4
+    assert game.eval("RANDO.state.access.savali") is True
+    assert game.eval("RANDO.state.inventory['weapon:enforcer']") is True
+    assert game.eval("RANDO.state.currency_queue[1].why") == "ap:4"
+
+    # a Gold Bolt in the game becomes a location check on the server
+    lid = game.eval("RANDO.on_gold_bolt('Savali 1')")
+    await ctx.tick()
+    location = world.locations.LOCATION_KEY_TO_ID[lid]
+    assert ctx.sent_checks == [location]
+    await ctx.tick()
+    assert ctx.sent_checks == [location]                     # not sent twice
+
+    # an item this slot sent to someone else is shown on the HUD
+    ctx.queue_item_message({"type": "ItemSend", "receiving": 2, "item": NetworkItem(1, location, 1)})
+    await ctx.tick()
+    game.frame(60)
+    assert any("Sent" in n and "Bob" in n for n in game.notices + game.logs)
+
+    # the final battle is the goal
+    game.eval("RANDO.on_mission_state('MIS_MEGA_FINALE', 4)")
+    await ctx.tick()
+    assert {"cmd": "StatusUpdate", "status": 30} in ctx.sent_messages
+    await ctx.shutdown()
+
+
+def test_client_reports_a_missing_bridge(world) -> None:
+    async def run() -> str:
+        from worlds.rac_rift_apart.bridge import LuaError
+
+        game = Game(RATCHETRA, bridge=False)
+        ctx = make_context(world, game)
+
+        class Missing(GameBridge):
+            def call(self, function, *args):
+                try:
+                    return super().call(function, *args)
+                except Exception as error:      # lupa's LuaError: what rivet_hook would report
+                    raise LuaError(str(error)) from error
+
+        ctx.bridge = Missing(game)
+        await ctx.tick()
+        await ctx.shutdown()
+        return ctx.last_problem
+
+    assert "20_ap_bridge.lua is not loaded" in asyncio.run(run())

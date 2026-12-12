@@ -1,0 +1,83 @@
+# Ratchet & Clank: Rift Apart Multiworld Setup Guide
+
+## What you need
+
+- Ratchet & Clank: Rift Apart on PC, Steam version **3.630.1.0**.
+- [rivet_hook](https://github.com/neptuwunium/rivet_hook/releases) 2.0.1 (2.0.0 also works).
+- [RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA/releases) **v0.75, the full Player Release** (not the
+  Lite download: Lite has no DLL and no companion).
+- [Archipelago](https://github.com/ArchipelagoMW/Archipelago/releases) 0.6.9 or newer.
+- From [APRiftApart](https://github.com/AyxGit/APRiftApart): `rac_rift_apart.apworld` and `20_ap_bridge.lua`, from
+  its releases page, or built from the repository with `python tools/build_apworld.py` (both land in `dist`).
+
+## Install
+
+1. **Back up your saves**: `Documents\Ratchet & Clank - Rift Apart`.
+2. **Install rivet_hook and RatchetRA** by following
+   [RatchetRA's installation guide](https://github.com/ultramegaray0-lgtm/RatchetRA/blob/main/DOCUMENTATION/INSTALLATION.md).
+   Play a few minutes of a normal RatchetRA seed to make sure it works before adding Archipelago.
+3. **Add the bridge**: copy `20_ap_bridge.lua` into the game's `scripts` folder, next to RatchetRA's
+   `01_rando_data.lua` ... `17_rando_omega.lua`.
+4. **Check RatchetRA's settings** in `scripts\04_rando_settings.lua`: `seed` must be `"random"` (the default). The
+   Archipelago client chooses the seed. The other settings that matter for Archipelago are overridden by the bridge.
+   RatchetRA's `rivet.toml` already turns on the scripts and the pipe bridge the client needs.
+5. **Install the world**: double-click `rac_rift_apart.apworld`, or copy it into Archipelago's `custom_worlds` folder.
+
+## Make your YAML
+
+Open the Archipelago Launcher and choose **Generate Template Options** to get
+`Ratchet & Clank Rift Apart.yaml`, or write one:
+
+```yaml
+name: YourName
+game: "Ratchet & Clank: Rift Apart"
+"Ratchet & Clank: Rift Apart":
+  goal: emperor_nefarious
+  omega_weapons: true
+  armor_pods: true
+  collectibles: true
+  starting_weapons: 2
+```
+
+The options are explained on the game page.
+
+## Play
+
+Every session:
+
+1. Start RatchetRA's companion (`rando_companion\Start-Companion.bat`) and leave it open. It saves your progress.
+2. Open the Archipelago Launcher and choose **Ratchet & Clank: Rift Apart Client**. Connect to the room
+   (`/connect address:port`) with your slot name.
+3. Start the game. For a new slot, choose **New Game**. RatchetRA prepares the seed once the client has connected;
+   the client log says when the game is ready.
+
+The client log tells you what it is waiting for. Useful commands:
+
+| Command | What it does |
+|---|---|
+| `/game` | What the game reports: RatchetRA version, seed, items received, locations checked |
+| `/unsaved` | Start without the companion. Progress is then **not** saved between game sessions |
+| `/resync` | Send every checked location to the server again |
+
+### Things to know
+
+- Your starting items (three planets' Coordinates, Hoverboots, the Map-O-Matic and your starting weapons) arrive from
+  the server just after the game starts.
+- Ms. Zurkon still sells ammo and armor, but her weapon slots are closed: weapons come from the multiworld.
+- Each Archipelago slot gets its own RatchetRA save (named after the seed), so you can switch between slots or go back
+  to normal RatchetRA. Normal RatchetRA needs the bridge file removed.
+- Items given while the game was closed are delivered the next time the client connects.
+
+## Troubleshooting
+
+| Client says | Do this |
+|---|---|
+| `cannot reach \\.\pipe\rivet_hook` | Start the game with rivet_hook installed. Check `[bridge] enabled = true` in `rivet.toml`. |
+| `20_ap_bridge.lua is not loaded` | Copy the file into `scripts` and restart the game. |
+| `RatchetRA's scripts are not loaded` | Install RatchetRA's full release (see step 2). |
+| `the game has a different seed loaded` | Set `seed = "random"` in `04_rando_settings.lua` and restart the game. Started a different slot? Restart the game before switching. |
+| `waiting for RatchetRA's companion` | Start `Start-Companion.bat`, or type `/unsaved`. |
+| `RatchetRA could not make the seed` | Look in rivet_hook's log for `RANDO-SEED` lines and report them. |
+
+rivet_hook's log and RatchetRA's companion window show more detail. When reporting a problem, include both, and the
+client's log from Archipelago's `logs` folder.

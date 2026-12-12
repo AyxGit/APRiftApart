@@ -1,0 +1,124 @@
+# APRiftApart
+
+An [Archipelago](https://archipelago.gg) multiworld integration for **Ratchet & Clank: Rift Apart** (PC), built on
+top of [RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA), the single-player Rift Apart randomizer by
+MegaRay.
+
+> **Status: early, untested in the game.** The Archipelago world generates and passes Archipelago's tests, and the
+> game-side bridge runs against RatchetRA's real Lua scripts in a test harness, but nobody has played a multiworld
+> with it yet. Expect rough edges, and please report what you find.
+
+## How it works
+
+RatchetRA already does the hard parts of a Rift Apart randomizer: it runs inside the game through
+[rivet_hook](https://github.com/neptuwunium/rivet_hook), detects Gold Bolts, story missions, side activities and armor
+pods, and can give weapons, gadgets, armor, Bolts, Raritanium and planet Coordinates. APRiftApart adds three pieces:
+
+| Piece | Where | What it does |
+|---|---|---|
+| Archipelago world | `worlds/rac_rift_apart/` | Items, locations, options and logic for the Archipelago generator. Built from RatchetRA's own data tables (`tools/build_data.py`). |
+| Game bridge | `lua/20_ap_bridge.lua` | One more Lua script next to RatchetRA's. It puts RatchetRA into Archipelago mode: found locations are reported instead of paid out, and items come from the server. |
+| Client | `worlds/rac_rift_apart/client.py` | Connects the Archipelago server to the game through rivet_hook's named-pipe bridge. Starts from the Archipelago Launcher. |
+
+```
+Archipelago server  <-- websocket -->  Rift Apart Client  <-- \\.\pipe\rivet_hook -->  rivet_hook + RatchetRA + 20_ap_bridge.lua
+```
+
+RatchetRA keeps running its own systems (planet shuffle, Ms. Zurkon's shop, armor interception, save sync through
+its companion). The bridge forces the settings Archipelago needs and empties RatchetRA's starting inventory, so every
+item you get, including your starting items, comes from the Archipelago server.
+
+## What is randomized
+
+- **Locations (up to 99):** 25 Gold Bolts, story missions on every planet, 6 side activities (Zurkie's Battleplex
+  cups, Trudi on Sargasso, the Chef on Blizar Prime, the Map-O-Matic on Ardolis), 27 armor pods, 10 Spybots and
+  12 Lorbs.
+- **Items:** 10 planet Coordinates, weapons (20, or 29 with ARSENAL_RESTORED), 20 Omega upgrades, gadgets (Box
+  Breaker, Glitch, Omniglove), 21 armor pieces, and Bolts and Raritanium as filler.
+- **Goal:** defeat Emperor Nefarious, or collect a number of Gold Bolts.
+
+Planet Coordinates gate the planets, following RatchetRA's planet-shuffle (hub) model: you start with Corson V,
+Nefarious City and Scarstu Debris Field, and Nefarious City's story opens the rest of the galaxy. The full list of
+options is in the [game page](worlds/rac_rift_apart/docs/en_Ratchet%20&%20Clank%20Rift%20Apart.md).
+
+## Install and play
+
+See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
+
+1. Install rivet_hook and RatchetRA's **full** player release (not Lite) and check that RatchetRA works on its own.
+2. Copy `lua/20_ap_bridge.lua` into the game's `scripts` folder.
+3. Put `rac_rift_apart.apworld` in Archipelago's `custom_worlds` folder, generate with your YAML, and host.
+4. Start RatchetRA's companion, open **Ratchet & Clank: Rift Apart Client** from the Archipelago Launcher, connect,
+   then start the game and choose **New Game**.
+
+## Requirements
+
+| | Version |
+|---|---|
+| Ratchet & Clank: Rift Apart | Steam, v3.630.1.0 (the build RatchetRA supports) |
+| rivet_hook | 2.0.1 (2.0.0 also works) |
+| RatchetRA | v0.75 full release (kit 10.0.39) |
+| Archipelago | 0.6.9 or newer |
+
+## Known limits
+
+- **Not yet played in the game.** See [Testing](#testing) for what has and has not been checked.
+- Spybots and Lorbs: RatchetRA has not confirmed their pickup events in the game yet, so these locations only ever
+  hold filler, and the option can turn them off.
+- Two Gold Bolts need the speetle or the dragon mount, which RatchetRA does not model; they only hold
+  non-progression items.
+- Ms. Zurkon's weapon shop is closed (RatchetRA's `shop_weapons = 0`), because its stock would bypass the item pool.
+- Without RatchetRA's companion, progress is not saved between game sessions (`/unsaved` in the client starts
+  anyway).
+- One game version only (RatchetRA's helper DLL is pinned to Steam build 3.630.1.0).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `worlds/rac_rift_apart/` | The Archipelago world (becomes `rac_rift_apart.apworld`), its client and its docs |
+| `worlds/rac_rift_apart/test/` | Archipelago world tests (logic, pool, options) |
+| `lua/20_ap_bridge.lua` | The game-side bridge for RatchetRA |
+| `tools/build_data.py` | Regenerates `data.py` from a RatchetRA checkout; IDs stay fixed in `tools/ids.json` |
+| `tools/build_apworld.py` | Packs the world into `rac_rift_apart.apworld` |
+| `tests/` | Runs RatchetRA's Lua scripts with the bridge in an embedded Lua 5.4 and drives them with the client |
+
+## Testing
+
+World tests (from an Archipelago source checkout, with this world copied or linked into its `worlds` folder):
+
+```powershell
+python -m pytest worlds/rac_rift_apart
+```
+
+Bridge and client tests (needs `pip install lupa pytest`, a RatchetRA checkout, and an Archipelago checkout):
+
+```powershell
+$env:RATCHETRA_DIR = "C:\path\to\RatchetRA"; $env:AP_DIR = "C:\path\to\Archipelago"; python -m pytest tests
+```
+
+The bridge tests load RatchetRA's real scripts with a stand-in for rivet_hook's API, so they check the bridge's
+logic against RatchetRA's code: seed generation, checks, item delivery, duplicate protection, save and restore. They
+cannot check anything that needs the running game: rivet_hook's pipe, the game's events, or RatchetRA's DLL.
+
+## Updating for a new RatchetRA release
+
+```powershell
+python tools/build_data.py C:\path\to\RatchetRA
+```
+
+This rewrites `worlds/rac_rift_apart/data.py`. Existing item and location IDs never change; new ones are added to
+`tools/ids.json`. Then check `lua/20_ap_bridge.lua` against RatchetRA's changes (`A.WRITTEN_FOR_KIT`), and run the
+tests.
+
+## Credits and license
+
+- [RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA) by MegaRay (MIT): the randomizer this builds on. The
+  item, location and logic tables in `data.py` are generated from its data files.
+- [rivet_hook](https://github.com/neptuwunium/rivet_hook) (EUPL-1.2): the game hook. Not included here; install it
+  yourself.
+- [Archipelago](https://github.com/ArchipelagoMW/Archipelago) (MIT).
+
+APRiftApart is released under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Unofficial fan project, not affiliated with Insomniac Games or Sony Interactive Entertainment. You need your own copy
+of the game.

@@ -1,0 +1,84 @@
+from dataclasses import dataclass
+
+from Options import Choice, DefaultOnToggle, PerGameCommonOptions, Range, Toggle
+
+
+class Goal(Choice):
+    """What you need to do to finish.
+
+    emperor_nefarious: finish the final battle on Corson V. Every other planet visit has to be done first.
+    gold_bolts: find a number of Gold Bolts (see gold_bolts_required).
+    """
+    display_name = "Goal"
+    option_emperor_nefarious = 0
+    option_gold_bolts = 1
+    default = 0
+
+
+class GoldBoltsRequired(Range):
+    """How many Gold Bolts the gold_bolts goal needs. The game has 25."""
+    display_name = "Gold Bolts Required"
+    range_start = 1
+    range_end = 25
+    default = 20
+
+
+class OmegaWeapons(DefaultOnToggle):
+    """Put the 20 Omega weapon upgrades in the item pool. An Omega upgrade received before its weapon brings the
+    weapon with it."""
+    display_name = "Omega Weapons"
+
+
+class ArsenalRestoredWeapons(Toggle):
+    """Add the 9 weapons of the ARSENAL_RESTORED mod to the item pool. Only turn this on if that mod is installed."""
+    display_name = "ARSENAL_RESTORED Weapons"
+
+
+class ArmorPods(DefaultOnToggle):
+    """Armor pods (pocket dimensions, Zurkie's challenges, the Lorb monk) send checks, and the armor pieces they
+    normally give become items. Their locations never hold an item anyone needs to progress."""
+    display_name = "Armor Pods"
+
+
+class Collectibles(DefaultOnToggle):
+    """The 10 Spybots and 12 Lorbs send checks. RatchetRA has not confirmed their pickup events in the game yet, so
+    these locations only ever hold filler."""
+    display_name = "Spybots and Lorbs"
+
+
+class StartingWeapons(Range):
+    """Random weapons you start with, besides the Burst Pistol the prologue gives you."""
+    display_name = "Starting Weapons"
+    range_start = 0
+    range_end = 4
+    default = 2
+
+
+class ExtraStartingCoordinates(Range):
+    """Extra planet Coordinates you start with. You always start with Corson V, Nefarious City and Scarstu Debris
+    Field (Zurkie's Battleplex)."""
+    display_name = "Extra Starting Coordinates"
+    range_start = 0
+    range_end = 7
+    default = 0
+
+
+class BoltsPercent(Range):
+    """Of the filler items, the share that is Bolts. The rest is Raritanium."""
+    display_name = "Bolts Percent"
+    range_start = 0
+    range_end = 100
+    default = 60
+
+
+@dataclass
+class RiftApartOptions(PerGameCommonOptions):
+    goal: Goal
+    gold_bolts_required: GoldBoltsRequired
+    omega_weapons: OmegaWeapons
+    arsenal_restored_weapons: ArsenalRestoredWeapons
+    armor_pods: ArmorPods
+    collectibles: Collectibles
+    starting_weapons: StartingWeapons
+    extra_starting_coordinates: ExtraStartingCoordinates
+    bolts_percent: BoltsPercent

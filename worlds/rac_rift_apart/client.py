@@ -1,0 +1,303 @@
+"""The Archipelago client for Ratchet & Clank: Rift Apart.
+
+It connects to the Archipelago server like any other client, and to the game through rivet_hook's pipe bridge, where
+lua/20_ap_bridge.lua (installed next to RatchetRA's scripts) answers. Every second it:
+
+1. asks the game for its state (ap_status);
+2. once connected to a slot, names the slot's seed so RatchetRA can make it (ap_set_seed);
+3. reads the locations the game has checked (ap_checks) and sends the new ones to the server;
+4. hands over the items the server sent that the game has not given yet (ap_receive);
+5. reports the goal once it is reached, and shows item messages on the game's HUD (ap_say).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any
+
+import Utils
+from CommonClient import (ClientCommandProcessor, CommonContext, get_base_parser, gui_enabled, handle_url_arg, logger,
+                          server_loop)
+from NetUtils import ClientStatus, NetworkItem
+
+from .bridge import DEFAULT_PIPE, BridgeError, LuaError, RivetBridge, parse_status
+from .items import GAME_NAME, ITEM_ID_TO_KEY
+from .locations import LOCATION_KEY_TO_ID, LOCATIONS
+
+PROTOCOL = "1"
+POLL_SECONDS = 1.0
+ITEMS_PER_CALL = 20
+MESSAGES_PER_POLL = 3
+COMPANION_WARNING_SECONDS = 30
+
+STATE_HELP = {
+    "no_ratchetra": "RatchetRA's scripts are not loaded. Install RatchetRA's full release in the game's scripts folder.",
+    "waiting": "the game is waiting for this client to connect to the Archipelago server.",
+    "generating": "RatchetRA is preparing the seed.",
+    "restoring": "waiting for RatchetRA's companion to restore this seed's progress (Start-Companion.bat). "
+                 "To play without it, type /unsaved (progress is then not saved between game sessions).",
+    "wrong_seed": "the game has a different seed loaded. Make sure 04_rando_settings.lua says seed = \"random\", "
+                  "then restart the game.",
+    "failed": "RatchetRA could not make the seed.",
+    "ready": "connected.",
+}
+
+
+class RiftApartCommandProcessor(ClientCommandProcessor):
+    ctx: RiftApartContext
+
+    def _cmd_game(self) -> bool:
+        """Show what the game side reports."""
+        status = self.ctx.game_status
+        if not status:
+            logger.info("The game is not connected.")
+            return True
+        logger.info(f"Game: {STATE_HELP.get(status.get('state', ''), status.get('state'))}")
+        logger.info(f"RatchetRA {status.get('release')} (kit {status.get('kit')}), bridge {status.get('bridge')}, "
+                    f"seed {status.get('seed') or '-'}, items given {status.get('received')}, "
+                    f"locations checked {status.get('checked')}, Gold Bolts {status.get('bolts')}")
+        return True
+
+    def _cmd_unsaved(self) -> bool:
+        """Start without RatchetRA's companion. RatchetRA's progress is then NOT saved between game sessions."""
+        self.ctx.want_unsaved = True
+        logger.info("Starting without the companion as soon as the seed is ready.")
+        return True
+
+    def _cmd_resync(self) -> bool:
+        """Send every checked location to the server again."""
+        self.ctx.sent_keys.clear()
+        self.ctx.checked_total = -1
+        logger.info("Checked locations will be sent again.")
+        return True
+
+
+class RiftApartContext(CommonContext):
+    game = GAME_NAME
+    items_handling = 0b111          # our own items too: the game never pays its own locations
+    command_processor = RiftApartCommandProcessor
+
+    def __init__(self, server_address: str | None, password: str | None, pipe_name: str = DEFAULT_PIPE) -> None:
+        super().__init__(server_address, password)
+        self.bridge = RivetBridge(pipe_name)
+        self.game_status: dict[str, str] = {}
+        self.last_problem = ""
+        self.slot_data: dict[str, Any] = {}
+        self.sent_keys: set[str] = set()
+        self.checked_total = -1
+        self.goal_sent = False
+        self.hud_messages: list[str] = []
+        self.want_unsaved = False
+        self.restoring_since: float | None = None
+
+    # ------------------------------------------------------------------ server
+    async def server_auth(self, password_requested: bool = False) -> None:
+        if password_requested and not self.password:
+            await super().server_auth(password_requested)
+        await self.get_username()
+        await self.send_connect()
+
+    def on_package(self, cmd: str, args: dict) -> None:
+        if cmd == "Connected":
+            self.slot_data = args.get("slot_data") or {}
+            self.sent_keys.clear()
+            self.checked_total = -1
+            self.goal_sent = False
+            if self.slot_data.get("ratchetra_kit") and self.game_status.get("kit") and \
+                    self.slot_data["ratchetra_kit"] != self.game_status["kit"]:
+                logger.warning(f"This slot was made for RatchetRA kit {self.slot_data['ratchetra_kit']}, the game "
+                               f"runs kit {self.game_status['kit']}.")
+        elif cmd == "PrintJSON" and args.get("type") == "ItemSend":
+            self.queue_item_message(args)
+
+    def queue_item_message(self, args: dict) -> None:
+        item = NetworkItem(*args["item"])
+        receiver = args.get("receiving")
+        if item.player == self.slot and receiver != self.slot:
+            try:
+                name = self.item_names.lookup_in_slot(item.item, receiver)
+            except KeyError:
+                name = "an item"
+            self.hud_messages.append(f"Sent {name} to {self.player_names.get(receiver, receiver)}")
+
+    def make_gui(self):
+        ui = super().make_gui()
+        ui.base_title = "Archipelago Ratchet & Clank: Rift Apart Client"
+        return ui
+
+    async def disconnect(self, allow_autoreconnect: bool = False) -> None:
+        self.slot_data = {}
+        await super().disconnect(allow_autoreconnect)
+
+    # ------------------------------------------------------------------ game
+    def problem(self, text: str) -> None:
+        if text != self.last_problem:
+            self.last_problem = text
+            if text:
+                logger.warning(text)
+
+    async def game_call(self, function: str, *args: Any) -> str:
+        return await asyncio.to_thread(self.bridge.call, function, *args)
+
+    @property
+    def seed_text(self) -> str | None:
+        if self.slot is None or not self.seed_name:
+            return None
+        return f"ap-{self.seed_name}-{self.slot}"
+
+    async def tick(self) -> None:
+        try:
+            status = parse_status(await self.game_call("ap_status"))
+        except LuaError as error:
+            if "ap_status" in str(error):
+                self.problem("The game answers, but lua/20_ap_bridge.lua is not loaded. Copy it into the game's "
+                             "scripts folder next to RatchetRA's scripts and restart the game.")
+            else:
+                self.problem(f"Game error: {error}")
+            return
+        if status != self.game_status:
+            if not self.game_status:
+                logger.info(f"Game connected: RatchetRA {status.get('release')}, bridge {status.get('bridge')}")
+            self.game_status = status
+        if status.get("protocol") != PROTOCOL:
+            self.problem(f"The game's bridge speaks protocol {status.get('protocol')}, this client {PROTOCOL}: "
+                         f"install the matching lua/20_ap_bridge.lua.")
+            return
+
+        state = status.get("state", "")
+        if self.seed_text is None:
+            self.problem("Game found. Connect to the Archipelago server to start.")
+            return
+        if state == "waiting":
+            state = await self.game_call("ap_set_seed", self.seed_text, self.slot_data)
+            logger.info(f"Asked the game for seed {self.seed_text}.")
+        if state == "failed":
+            self.problem(f"RatchetRA could not make the seed: {status.get('error', 'see rivet.log')}")
+            return
+        if state == "wrong_seed" or (status.get("seed") and status.get("seed") != self.seed_text):
+            self.problem(STATE_HELP["wrong_seed"] + f" (the game has {status.get('seed')}, this slot is "
+                                                    f"{self.seed_text})")
+            return
+        if state == "restoring":
+            self.restoring_since = self.restoring_since or time.monotonic()
+            if self.want_unsaved:
+                await self.game_call("ap_start_unsaved")
+                self.want_unsaved = False
+            elif time.monotonic() - self.restoring_since > COMPANION_WARNING_SECONDS:
+                self.problem("Waiting for " + STATE_HELP["restoring"])
+            return
+        if state != "ready":
+            self.problem("")
+            return
+        self.restoring_since = None
+        self.problem("")
+
+        await self.send_checks(int(status.get("checked", "0")))
+        await self.give_items(int(status.get("received", "0")))
+        await self.check_goal(status)
+        await self.show_messages()
+
+    async def send_checks(self, total: int) -> None:
+        if total == self.checked_total:
+            return
+        keys: list[str] = []
+        page = 1
+        while True:
+            count, _, listed = (await self.game_call("ap_checks", page)).partition("|")
+            keys += [k for k in listed.split(",") if k]
+            if not listed or len(keys) >= int(count or 0):
+                break
+            page += 1
+        new = [k for k in keys if k not in self.sent_keys]
+        ids = [LOCATION_KEY_TO_ID[k] for k in new if k in LOCATION_KEY_TO_ID]
+        ids = [i for i in ids if i in self.server_locations]
+        if ids:
+            await self.check_locations(ids)
+            logger.info(f"Sent {len(ids)} location check(s).")
+        self.sent_keys.update(new)
+        self.checked_total = total
+
+    async def give_items(self, given: int) -> None:
+        received = self.items_received
+        while given < len(received):
+            batch = []
+            for index in range(given, min(len(received), given + ITEMS_PER_CALL)):
+                item = received[index]
+                key = ITEM_ID_TO_KEY.get(item.item)
+                if key is None:
+                    logger.error(f"Item {item.item} is not a Rift Apart item; skipping it.")
+                    key = "unknown"
+                sender = "" if item.player in (0, self.slot) else self.player_names.get(item.player, "")
+                batch.append([key, sender])
+            answer = await self.game_call("ap_receive", given + 1, batch)
+            if answer == "wait" or not answer.isdigit() or int(answer) <= given:
+                return
+            given = int(answer)
+
+    async def check_goal(self, status: dict[str, str]) -> None:
+        if self.goal_sent or self.slot_data.get("goal") is None:
+            return
+        if self.slot_data["goal"] == "gold_bolts":
+            bolts = sum(1 for k in self.sent_keys if LOCATIONS.get(k) and LOCATIONS[k].kind == "goldbolt")
+            done = bolts >= int(self.slot_data.get("gold_bolts_required", 25))
+        else:
+            done = status.get("complete") == "1"
+        if done:
+            await self.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
+            self.finished_game = True
+            self.goal_sent = True
+            logger.info("Goal complete!")
+
+    async def show_messages(self) -> None:
+        for _ in range(min(MESSAGES_PER_POLL, len(self.hud_messages))):
+            await self.game_call("ap_say", self.hud_messages.pop(0))
+
+
+async def game_loop(ctx: RiftApartContext) -> None:
+    while not ctx.exit_event.is_set():
+        try:
+            await ctx.tick()
+        except BridgeError as error:
+            if ctx.game_status:
+                logger.info("Lost the game connection.")
+                ctx.game_status = {}
+            ctx.problem(str(error))
+        except Exception as error:      # keep the client alive whatever the game answers
+            logger.exception(f"Unexpected error talking to the game: {error}")
+        try:
+            await asyncio.wait_for(ctx.exit_event.wait(), POLL_SECONDS)
+        except asyncio.TimeoutError:
+            pass
+
+
+def launch(*args: str) -> None:
+    async def main(parsed) -> None:
+        ctx = RiftApartContext(parsed.connect, parsed.password, parsed.pipe)
+        ctx.auth = parsed.name
+        ctx.server_task = asyncio.create_task(server_loop(ctx), name="server loop")
+        if gui_enabled:
+            ctx.run_gui()
+        ctx.run_cli()
+        game_task = asyncio.create_task(game_loop(ctx), name="game loop")
+        await ctx.exit_event.wait()
+        ctx.server_address = None
+        await game_task
+        await ctx.shutdown()
+
+    import colorama
+
+    Utils.init_logging("RiftApartClient", exception_logger="Client")
+    parser = get_base_parser(description="Ratchet & Clank: Rift Apart Client, for RatchetRA with rivet_hook.")
+    parser.add_argument("--name", default=None, help="Slot name to connect as.")
+    parser.add_argument("--pipe", default=DEFAULT_PIPE, help="rivet_hook's pipe name ([bridge] pipe_name).")
+    parser.add_argument("url", nargs="?", help="Archipelago connection url")
+    parsed = handle_url_arg(parser.parse_args(args), parser=parser)
+
+    colorama.just_fix_windows_console()
+    asyncio.run(main(parsed))
+    colorama.deinit()
+
+
+if __name__ == "__main__":
+    launch()
