@@ -6,6 +6,23 @@ from ..locations import LOCATIONS, visit_event, visit_name
 
 
 class TestDefaults(RiftApartTestBase):
+    def test_independent_checks_do_not_gate_progression(self) -> None:
+        from .test_tracker import tracker_copy
+
+        slot = self.world.fill_slot_data()
+        self.assertTrue(slot.pop("independent_checks"))
+        keys = {v["key"] for v in data.STORY_STEPS.values()} | set(data.SIDE_MISSIONS.values())
+        self.assertEqual(len(keys), 11)
+        progression = self.world.create_item("Hoverboots")
+        self.assertTrue(progression.advancement)
+        for key in keys:
+            location = self.world.get_location(LOCATIONS[key].name)
+            self.assertTrue(location.progress_type == LocationProgressType.EXCLUDED
+                            or not location.item_rule(progression), key)
+        legacy = tracker_copy(slot).worlds[1]
+        self.assertFalse(legacy.independent_checks)
+        self.assertEqual(set(legacy.location_keys), set(self.world.location_keys))
+
     def fresh_state(self) -> CollectionState:
         """The starting items only: no events, no sweep."""
         return CollectionState(self.multiworld)

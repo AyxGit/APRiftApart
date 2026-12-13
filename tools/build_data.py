@@ -141,6 +141,8 @@ def build(repo: Path) -> dict:
     segments_raw = read_assignment(camp_text, "C.SEGMENTS")
     bridge = (ROOT / "lua" / "20_ap_bridge.lua").read_text(encoding="utf-8")
     visit_heroes = read_assignment(bridge, "A.VISIT_HEROES")
+    story_steps = read_assignment(bridge, "A.STORY_STEPS")
+    side_missions = read_assignment(bridge, "A.SIDE_MISSIONS")
     location_segment = read_assignment(camp_text, "C.LOCATION_SEGMENT")
     hub_start = read_assignment(camp_text, "C.HUB_START")
     hub_story = re.search(r'^C\.HUB_STORY\s*=\s*"([^"]+)"', camp_text, re.M).group(1)
@@ -299,6 +301,19 @@ def build(repo: Path) -> dict:
         add(f"progressive:{key.split(':', 1)[1]}", f"Progressive {weapon_name}", "progressive_weapon", weapon=key,
             acquisition=items_db[key]["acquisition"], omega=omega_of.get(key))
 
+    # Keep the client, generated world and bridge on the same trigger registry.
+    paired = {}
+    for seg in segments:
+        keys = {key for key, loc in locations.items()
+                if loc["segment"] == seg["id"] and loc["kind"] in ("planet", "story")}
+        if len(keys) == 2:
+            paired[seg["missions"][0]] = "planet:" + seg["planet"]
+    if paired != {m: step["key"] for m, step in story_steps.items()}:
+        raise SystemExit("Each paired story visit needs its own first objective")
+    sides = [key for key, loc in locations.items() if loc["kind"] == "side"]
+    if sorted(sides) != sorted(side_missions.values()):
+        raise SystemExit("Each side activity needs one distinct mission")
+
     # every requirement must be something the world can model
     item_keys = set(items) | {f"ability:{a}" for a in ("phantom_dash", "hurlshot", "speetle", "dragon_mount",
                                                         "wallrun", "magboots")}
@@ -321,6 +336,8 @@ def build(repo: Path) -> dict:
         "segments": segments,
         "hub_start": list(hub_start),
         "hub_story": hub_story,
+        "story_steps": story_steps,
+        "side_missions": side_missions,
         "start_kit": list(db["start_kit"]),
         "always_start": list(always_start),
         "locations": locations,

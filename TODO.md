@@ -35,6 +35,10 @@ layout doesn't matter. Raritanium is already filler in the pool.
 
 ## Boss fights and story objectives (about 8, or dozens)
 
+Version 0.4.8 gives five early objectives and six side activities separate triggers in new slots.
+Record remaining live completions with `/story watch` before allowing progression at those locations.
+See the [independent triggers](PLAYTEST.md#independent-triggers-in-new-slots).
+
 The first live Gastropub meeting provided a complete objective sequence. The experimental
 `story_objective_checks` option uses that sequence. Verify a normal meeting and a skipped scene
 against a new server before adding more objectives.

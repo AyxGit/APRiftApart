@@ -128,7 +128,7 @@ def create_regions(world: RiftApartWorld) -> None:
                 add_rule(location, lambda state, name=ITEMS[info.weapon].name: state.has(name, player))
         else:
             names, events = requirement_names(info.requires)
-            if world.options.arena_checks:
+            if world.options.arena_checks or world.independent_checks:
                 # Five distinct challenges per cup. The game opens Silver on the second visit and
                 # Gold after Viceron. Keep the original cup logic for older slots.
                 if (info.kind == "arena" and info.amount > 5) or info.key in ("side:zurkies_silver", "side:zurkies_gold"):
@@ -148,7 +148,7 @@ def create_regions(world: RiftApartWorld) -> None:
             # to unlock the next), but nothing else anyone needs, so no other progress ever waits for a grind
             add_item_rule(location, lambda item: not item.advancement or (item.player == player
                                                                           and item.name in PROGRESSIVE_NAMES))
-        elif (non_progression(info) or info.segment == FINALE
+        elif (non_progression(info, world.independent_checks) or info.segment == FINALE
               or (info.kind == "vendor" and info.price > world.options.shop_progression_max_price.value)):
             add_item_rule(location, lambda item: not item.advancement)
 

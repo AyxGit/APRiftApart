@@ -216,6 +216,8 @@ def test_ship_command_waits_for_pad_and_only_boards_once():
     g.frame(125)
     assert g.h.warps == 1 and g.h.boards == 0
     g.lua.execute("RANDO_TRAVEL.last_checkpoint.name='CHK_NEFCITY_SHIP'")
+    g.frame(50)
+    assert g.h.activations == 1 and not g.h.boards
     g.frame(350)
     assert g.h.boards == 1 and g.h.primes == 1
     assert not g.h.invalid and not checks(g)
@@ -264,6 +266,120 @@ def test_locked_flight_returns_to_pad_only_after_landing(arrival):
     assert g.h.warps == (2 if arrival == "falling" else 1)
     assert g.eval("RANDO_HUB.state().current") == "nefcity_1"
     assert not checks(g)
+
+
+def interrupted_opening(flight=True):
+    g = setup_ship()
+    receive(g, "access:sargasso")
+    g.lua.execute("""
+        local H,T = RANDO_HUB, RANDO_TRAVEL
+        H.state().obj.MIS_SARG_01_FIRST_VISIT={o='OBJ_SARG_01_START_POSTCINE',s=1}
+        RANDO_CAMPAIGN_RT.known.MIS_SARG_01_FIRST_VISIT={state=2}
+        T.hash_names[2498464355]='CHK_SARG_01_LEGACY_START'
+        T.catalog = {done=true, planets={sargasso={
+            CHK_SARG_01_LEGACY_START='area', CHK_SARG_01_LEGACY_START_POSTCINE='area',
+            CHK_SARG_01_POCKETDIMENSION_START_POSTCINE='area'}}}
+        H.launch_dest=function() end
+        H.prime_one=function() end
+        rivet.warp=function(cp)
+            HARNESS.target=cp
+            HARNESS.warps=HARNESS.warps+1
+            return true
+        end
+        HARNESS.hero_pos={150,9.425,-329.7}
+    """)
+    if flight:
+        g.fire("PlanetMenuAcceptEvent", DestinationCheckpointName="CHK_SARG_GELFACTORY_LANDINGPAD",
+               InterplanetaryCheckpointName="CHK_TRANSITION_TO_SARG")
+    g.lua.execute("""
+        RANDO.state.current_planet='sargasso'
+        RANDO_TRAVEL.last_checkpoint={name='CHK_SARG_GELFACTORY_LANDINGPAD',planet='sargasso',frame=RANDO_TRAVEL.frame}
+        if RANDO_HUB.menu then RANDO_HUB.on_arrival('sargasso','nefarious_city')
+        else RANDO_HUB.state().current='sargasso_1'; RANDO_HUB.state().phase='away' end
+    """)
+    return g
+
+
+@pytest.mark.parametrize("ignored", [True, False])
+def test_interrupted_opening_waits_for_touchdown_and_verifies_position(ignored):
+    g = interrupted_opening()
+    g.h.hero_pos[2] = 33
+    g.frame(550)
+    assert not g.h.warps
+    g.h.hero_pos[2] = 9.425
+    g.frame(130)
+    assert g.h.warps == 1 and g.h.target == "CHK_SARG_01_LEGACY_START_POSTCINE", g.logs[-10:]
+    g.lua.execute("RANDO_TRAVEL.last_checkpoint={name=HARNESS.target,planet='sargasso',loaded=true}")
+    if not ignored:
+        g.lua.execute("HARNESS.hero_pos={443,4.69,296}")
+    g.frame(1100)
+    assert g.h.warps == 1
+    assert len(g.h.queued) == int(ignored)
+    if ignored:
+        assert g.h.queued[1].name == "UIOptionsRestartCheckpointEvent"
+    assert not checks(g) and status(g)["deaths"] == "0"
+
+
+@pytest.mark.parametrize("change", [
+    "RANDO_TRAVEL.last_checkpoint.name='CHK_SARG_GELFACTORY_LANDINGPAD'",
+    "RANDO_TRAVEL.last_checkpoint.loaded=false", "HARNESS.hero_pos[1]=155",
+    "RANDO_HUB.state().done.sargasso_1=1", "RANDO.state.collected['planet:sargasso']=true",
+    "RANDO_HUB.state().obj.MIS_SARG_01_FIRST_VISIT.s=2", "HARNESS.queue_refused='not supported'",
+])
+def test_restart_requires_fresh_matching_checkpoint_and_same_failed_placement(change):
+    g = interrupted_opening()
+    g.frame(490)
+    assert g.h.warps == 1
+    g.lua.execute("RANDO_TRAVEL.last_checkpoint={name=HARNESS.target,planet='sargasso',loaded=true}")
+    g.lua.execute(change)
+    g.frame(1500)
+    assert g.h.warps == 1 and len(g.h.queued) == 0 and status(g)["deaths"] == "0"
+
+
+@pytest.mark.parametrize("change", [
+    "RANDO_HUB.state().done.sargasso_1=1", "RANDO.state.collected['planet:sargasso']=true",
+    "RANDO_HUB.state().obj.MIS_SARG_01_FIRST_VISIT.o='OBJ_SARG_01_BEETLE_RIDE'",
+    "RANDO_HUB.state().current='sargasso_2'", "RANDO.state.run=999",
+    "RANDO.state.access.sargasso=nil", "HARNESS.hero_pos[1]=160",
+    "RANDO_CAMPAIGN_RT.known.MIS_SARG_01_FIRST_VISIT.state=4",
+    "RANDO_TRAVEL.last_checkpoint.name='CHK_SARG_01_LEGACY_START_POSTCINE'",
+])
+def test_no_correction_after_ship_unlock_or_change(change):
+    g = interrupted_opening()
+    g.frame(390)
+    g.lua.execute(change)
+    g.frame(750)
+    assert not g.h.warps
+
+
+@pytest.mark.parametrize("change", ["moved", "stale", "no_match", "ambiguous", "ok"])
+def test_stuck_local_incident(change):
+    g = interrupted_opening(False)
+    if change == "no_match":
+        g.lua.execute("RANDO_TRAVEL.catalog.planets.sargasso.CHK_SARG_01_LEGACY_START_POSTCINE=nil")
+    if change == "ambiguous":
+        g.lua.execute("""
+            table.insert(RANDO_HUB.dest('sargasso_1').intros, 'CHK_SARG_01_START')
+            RANDO_TRAVEL.catalog.planets.sargasso.CHK_SARG_01_START='area'
+            RANDO_TRAVEL.catalog.planets.sargasso.CHK_SARG_01_START_POSTCINE='area'
+        """)
+    ref = "F00D1234"
+    report = g.call("ap_stuck", SEED, int(status(g)["run"]), ref)
+    assert "OBJ_SARG_01_START_POSTCINE" in report and "position 150." in report
+    assert g.call("ap_stuck_info", ref, False) == report
+    assert "No matching" in g.call("ap_stuck_info", "FFFFFFFF", True)
+    g.frame(550)
+    assert not g.h.warps and not checks(g)
+    if change == "moved":
+        g.h.hero_pos[1] = 175
+    if change == "stale":
+        g.lua.execute("RANDO.state.run=999")
+    result = g.call("ap_stuck_info", ref, True)
+    assert result.startswith("Queued") == (change == "ok"), result
+    if change == "ok":
+        assert "No matching" in g.call("ap_stuck_info", ref, True)
+    g.frame(540)
+    assert g.h.warps == int(change == "ok") and not checks(g)
 
 
 def test_transition_and_sargasso_intro_can_report_ready_while_still_in_flight():
@@ -342,6 +458,7 @@ def test_xinput_chord_requires_one_controller_release_and_game_focus():
     from ship import ShipShortcut, State
 
     shortcut = ShipShortcut()
+    shortcut.winmm = None
     pads = [State(0, 0x300, 255, 255), State(0, 0x020, 0, 0), State(), State()]
 
     def read(slot, ptr):
@@ -366,3 +483,35 @@ def test_xinput_chord_requires_one_controller_release_and_game_focus():
     assert not shortcut.pressed()
     pads[0].right = 100
     assert shortcut.pressed()
+
+
+def test_dualsense_create_chord_with_no_xinput():
+    from ship import ShipShortcut
+
+    class Joysticks:
+        masks = [0x1F0, 0xF0, 0x100]
+
+        def joyGetNumDevs(self):
+            return len(self.masks)
+
+        def joyGetDevCapsW(self, slot, caps, size):
+            caps._obj.vendor = 0x054C if slot else 0
+            caps._obj.product = 0x0CE6
+            return 0
+
+        def joyGetPosEx(self, slot, state):
+            state._obj.buttons = self.masks[slot]
+            return 0
+
+    shortcut = ShipShortcut()
+    shortcut.get_state = None
+    shortcut.winmm = Joysticks()
+    shortcut.focused = lambda: True
+    assert shortcut.available and not shortcut.pressed()  # no cross-pad chord
+    shortcut.winmm.masks[1] = 0x1F0
+    assert shortcut.pressed() and not shortcut.pressed()
+    shortcut.winmm.masks[1] = 0xF0
+    assert not shortcut.pressed()
+    shortcut.focused = lambda: False
+    shortcut.winmm.masks[1] = 0x1F0
+    assert not shortcut.pressed()

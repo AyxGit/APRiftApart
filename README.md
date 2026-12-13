@@ -4,8 +4,9 @@ Play **Ratchet & Clank: Rift Apart** on PC in an [Archipelago](https://archipela
 Find planet coordinates, buy checks at Ms. Zurkon's shop and send items across games. APRiftApart builds on
 [MegaRay's RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA).
 
-> **0.4.6 is a playtest build.** It adds a way back to the ship, an early Scarstu route, two gadget
-> options and optional Gastropub and arena checks. The early route still needs testing across saves.
+> **0.4.8 is a playtest build.** Five story objectives and six side activities now have their own
+> triggers in new seeds. Use `/story watch` to
+> compare the game's progress with Archipelago. The early Scarstu route still needs testing across saves.
 >
 > [Setup guide](worlds/rac_rift_apart/docs/setup_en.md) · [Options and game rules](worlds/rac_rift_apart/docs/en_Ratchet%20&%20Clank%20Rift%20Apart.md) · [Run checklist](RUN_CHECKLIST.md) · [Playtest steps](PLAYTEST.md)
 
@@ -47,14 +48,15 @@ a weapon at the start of its allowed level once RatchetRA can read its records.
 ## Return to the ship
 
 Once the hub starts, use **`/ship`** in the connected client or hold **LB + RB + LT + RT + Back/View**
-on one XInput controller while the game has focus. On a PlayStation layout use L1 + R1 + L2 + R2
-and the button mapped to Back/Select. The controller must expose XInput to Windows.
+on one XInput controller while the game has focus. On a USB DualSense hold **L1 + R1 + L2 + R2 + Create**.
+Release the buttons before repeating. The native USB shortcut works without an XInput adapter.
 
 This loads the city ship checkpoint and requests the game's own cockpit. The game can autosave.
 Use it during normal gameplay outside menus, cinematics, transitions and the finale. It does not
 finish your current visit or grant coordinates. If the ship prompt appears, jump to board.
 On the first visit to Zurkie's, approach the weapons-check door from inside after the meeting to
-leave before winning a challenge. See the [route and character tests](PLAYTEST.md#early-ship-test-on-epic).
+leave before winning a challenge. See the [early ship test](PLAYTEST.md#early-ship-test-on-epic)
+and [character order, companions and mid-mission switches](PLAYTEST.md#character-by-story-visit).
 
 Before the city is finished, the bridge can show Sargasso in the cockpit when you have its
 coordinates. It waits for you to choose the destination before starting the mission. Removing
@@ -62,6 +64,33 @@ the coordinates and reopening the cockpit hides an unstarted offer made by the b
 An active story can still appear in the game's menu. If you select Sargasso without its coordinates,
 the flight can play before the hub returns you to the city pad. The game can briefly show a fall
 while the city loads. The bridge retries a failed landing once.
+
+## If you land in the wrong place
+
+Stand still at the landing point. On a first visit the bridge compares the active objective with
+the game's checkpoint catalog and the visit's opening sequence. It requires one matching playable
+checkpoint, an unfinished opening and a confirmed ship landing. Moving off the pad cancels recovery.
+Normal revisits, later objectives and story rifts keep the game's destination. If the game confirms
+the opening checkpoint but leaves you on the ship pad, the bridge requests **Restart from Last
+Checkpoint** once. This can discard progress since that checkpoint. If the request has no effect,
+use the same command in the pause menu. The automatic request still needs a live Epic test.
+
+If you're stuck, type **`/stuck`** in the Rift Apart client. You can add a short note, for example
+`/stuck Sargasso landed at the factory`. Keep the game open and send the printed **Rift stuck**
+reference to Codex on this PC. The snapshot stays in Archipelago's logs. It includes the active
+objective, checkpoint, position, recent travel and a sample of nearby enemies. Logging never
+restarts the game or sends a check. A live repair can reload a checkpoint and lose unsaved progress.
+
+## Story checks
+
+Run `/story` in the Rift Apart client to compare live mission states, local story checks and
+the server's acknowledgements. `/story watch` repeats the scan every 20 seconds and prints changes.
+`/story off` stops it. Scanning never sends a location or changes mission progress.
+
+The 19 story locations cover 14 visits. On five visits the first check now requires a specific
+objective and the second requires the mission to finish. All six side activities require their own
+missions. These eleven changed checks cannot hold progression in new worlds. Older slots keep their
+original triggers and IDs. See the [story playtest](PLAYTEST.md#story-checks) for the exact milestones.
 
 ## Shop checks and item messages
 
@@ -111,7 +140,7 @@ mission can strand you. Changing coordinates cannot rewind story progress. Read 
 
 ## What is randomized
 
-- **Locations** include 25 Gold Bolts, 19 story missions, six side activities, 27 armor pods, 10 Spybots and
+- **Locations** include 25 Gold Bolts, 19 story checks, six side activities, 27 armor pods, 10 Spybots and
   12 Lorbs. Options add shop purchases, weapon levels 2–5, hero levels 2–20 and up to 40 Raritanium checks.
 - **Gadget options** put Hoverboots in the pool by default and give Map-O-Matic at the start.
   Set `shuffle_hoverboots` and `shuffle_map_o_matic` independently. Version 0.4.5 starts with both.

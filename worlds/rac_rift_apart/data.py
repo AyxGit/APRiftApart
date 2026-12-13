@@ -177,6 +177,25 @@ HUB_START = ['corson_intro', 'scarstu_1', 'nefcity_1']
 
 HUB_STORY = 'nefcity_1'
 
+STORY_STEPS = {'MIS_NEFCITY_01': {'key': 'planet:nefarious_city', 'objective': 'OBJ_NEFCITY_BAZAAR', 'label': 'Reach the Bazaar'},
+ 'MIS_BLIZAR': {'key': 'planet:blizar_prime',
+                'objective': 'OBJ_BLIZAR_OSHA_DROID_SEARCH',
+                'label': 'Find the Science Bots'},
+ 'MIS_MOL_01_FIRST_VISIT': {'key': 'planet:torren_iv',
+                            'objective': 'OBJ_MOL_SALVAGE_PIRATES_INVASION_SLINGSHOT_FIRST_USE',
+                            'label': 'First Hurlshot traversal'},
+ 'MIS_CORD_01_FIRST_VISIT': {'key': 'planet:cordelion',
+                             'objective': 'OBJ_CORD_DRAIN',
+                             'label': 'Drain the flooded room'},
+ 'MIS_ARD_01_FIRST_VISIT': {'key': 'planet:ardolis', 'objective': 'OBJ_ARD_SAVE_PIERRE', 'label': 'Rescue Pierre'}}
+
+SIDE_MISSIONS = {'MIS_ARD_BAR': 'side:ardolis_mapomatic',
+ 'MIS_BLIZAR_OPTIONAL_SURVEYOR': 'side:blizar_chef',
+ 'MIS_SARG_GEMQUEST': 'side:sargasso_trudi',
+ 'MIS_ZURK_ARENA_BRONZE_CUP': 'side:zurkies_bronze',
+ 'MIS_ZURK_ARENA_SILVER_CUP': 'side:zurkies_silver',
+ 'MIS_ZURK_ARENA_GOLD_CUP': 'side:zurkies_gold'}
+
 START_KIT = ['grapple', 'glide', 'wallrun', 'grindboots', 'magboots', 'rift_tether']
 
 ALWAYS_START = ['hoverboots', 'map_o_matic']

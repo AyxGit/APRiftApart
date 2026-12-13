@@ -18,12 +18,26 @@ class State(ctypes.Structure):
         return self.buttons & 0x0320 == 0x0320 and self.left > 30 and self.right > 30
 
 
+class JoyCaps(ctypes.Structure):
+    """JOYCAPSW. The generic Windows joystick name does not identify a DualSense."""
+    _fields_ = [("vendor", wt.WORD), ("product", wt.WORD), ("name", wt.WCHAR * 32),
+                ("limits", wt.UINT * 19), ("registry", wt.WCHAR * 32), ("driver", wt.WCHAR * 260)]
+
+
+class JoyInfo(ctypes.Structure):
+    _fields_ = [("size", wt.DWORD), ("flags", wt.DWORD), ("axes", wt.DWORD * 6),
+                ("buttons", wt.DWORD), ("other", wt.DWORD * 4)]
+
+
 class ShipShortcut:
-    """Read the four local XInput slots. One request per press, only when Rift Apart has focus."""
+    """Poll XInput and native USB DualSense pads. One request per press with the game focused."""
     def __init__(self) -> None:
         self.get_state = None
         self.held = False
         self.retry = [0.0] * 4
+        self.winmm = None
+        self.sony_slots: list[int] = []
+        self.next_scan = 0.0
         if sys.platform != "win32":
             return
         try:
@@ -32,7 +46,37 @@ class ShipShortcut:
             get_state.restype = wt.DWORD
             self.get_state = get_state
         except (OSError, AttributeError):
-            pass  # /ship remains available without XInput
+            pass
+        try:
+            winmm = ctypes.WinDLL("winmm")
+            winmm.joyGetDevCapsW.argtypes = [ctypes.c_size_t, ctypes.POINTER(JoyCaps), wt.UINT]
+            winmm.joyGetPosEx.argtypes = [wt.UINT, ctypes.POINTER(JoyInfo)]
+            self.winmm = winmm
+        except (OSError, AttributeError):
+            pass  # /ship remains available without a supported controller
+
+    @property
+    def available(self) -> bool:
+        return self.get_state is not None or self.winmm is not None
+
+    def dualsense_down(self, now: float) -> bool:
+        if self.winmm is None:
+            return False
+        if now >= self.next_scan:
+            self.next_scan = now + 2
+            self.sony_slots.clear()
+            for i in range(self.winmm.joyGetNumDevs()):
+                caps = JoyCaps()
+                if self.winmm.joyGetDevCapsW(i, ctypes.byref(caps), ctypes.sizeof(caps)) == 0 and (
+                        caps.vendor, caps.product) == (0x054C, 0x0CE6):
+                    self.sony_slots.append(i)
+        for i in self.sony_slots:
+            info = JoyInfo(ctypes.sizeof(JoyInfo), 0x80)  # JOY_RETURNBUTTONS
+            if self.winmm.joyGetPosEx(i, ctypes.byref(info)) == 0:
+                # Native DualSense reports L1/R1/L2/R2/Create as buttons 5 through 9.
+                if info.buttons & 0x1F0 == 0x1F0:
+                    return True
+        return False
 
     @staticmethod
     def focused() -> bool:
@@ -58,11 +102,10 @@ class ShipShortcut:
             kernel.CloseHandle(handle)
 
     def pressed(self) -> bool:
-        if self.get_state is None:
-            return False
-        now, down = time.monotonic(), False
+        now = time.monotonic()
+        down = self.dualsense_down(now)
         for i in range(4):
-            if now < self.retry[i]:
+            if self.get_state is None or now < self.retry[i]:
                 continue
             state = State()
             if self.get_state(i, ctypes.byref(state)) != 0:

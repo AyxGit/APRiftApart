@@ -32,10 +32,12 @@ with that item. The number of random starting weapons is a separate option.
 ## What counts as a location?
 
 - The 25 Gold Bolts
-- Each planet's story missions
+- 19 story checks across 14 visits. Nefarious City, Blizar Prime, Torren IV, Cordelion and
+  Ardolis each have a check for a specific objective and another for finishing the mission.
 - The first Gastropub meeting with `story_objective_checks` and up to 15 different Battleplex wins
   with `arena_checks`. These options default off while being tested.
-- 6 side activities (Zurkie's Battleplex cups and others)
+- 6 side activities with separate mission checks for Treasure Hunt, Find the Missing Chef, Help Trudi
+  and the Bronze, Silver and Gold Cups. Individual arena wins remain optional.
 - 27 armor pods: pocket dimensions, Zurkie's challenges, the Lorb monk (option)
 - 10 Spybots and 12 Lorbs (option; these only ever hold filler)
 - Weapon level-ups, from level 2 up to a level you choose, for every weapon in your slot (option)

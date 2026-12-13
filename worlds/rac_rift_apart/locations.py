@@ -101,14 +101,19 @@ def unknown_abilities(info: LocationInfo) -> list[str]:
     return out
 
 
+SPLIT_KEYS = frozenset(step["key"] for step in data.STORY_STEPS.values())
+
+
 def excluded(info: LocationInfo, arena_checks: bool = False) -> bool:
     """Only filler goes here: RatchetRA says so, or its pickup event is not confirmed in the game yet."""
     return info.filler_only or info.kind == "collectible" or (arena_checks and info.key.startswith("side:zurkies_"))
 
 
-def non_progression(info: LocationInfo) -> bool:
+def non_progression(info: LocationInfo, independent_checks: bool = False) -> bool:
     """No item anyone needs goes here (RatchetRA keeps it out of logic)."""
-    return excluded(info) or not info.progression or bool(unknown_abilities(info))
+    # Unverified triggers can take useful items in small pools, but never progression.
+    return (excluded(info) or not info.progression or bool(unknown_abilities(info))
+            or (independent_checks and (info.kind == "side" or info.key in SPLIT_KEYS)))
 
 
 LOCATION_GROUPS: dict[str, set[str]] = {

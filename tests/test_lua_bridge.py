@@ -88,6 +88,97 @@ def test_story_mission_and_collectible_checks(game: Game) -> None:
     assert int(count) == len(keys.split(","))
 
 
+@pytest.mark.parametrize("hub_started", [False, True])
+def test_story_missions_are_isolated_by_visit(hub_started: bool) -> None:
+    """Replay every mission independently, including revisits before their first visits."""
+    import runpy
+
+    data = runpy.run_path(str(ROOT / "worlds" / "rac_rift_apart" / "data.py"))
+    story = {k: loc["segment"] for k, loc in data["LOCATIONS"].items() if loc["kind"] in ("planet", "story")}
+    assert len(story) == 19
+    seen = set()
+    for visit in data["SEGMENTS"]:
+        for i, mission in enumerate(visit["missions"]):
+            g = started(Game(RATCHETRA))
+            g.frame(60)
+            g.eval("RANDO_HUB.state()").started = hub_started
+            assert bool(g.eval("RANDO.hub_active()")) == hub_started
+            for state in (0, 1, 2, 3, 5):
+                g.fire("MissionStateChangedEvent", MissionName=mission, MissionState=state)
+            assert not checks(g) and status(g)["complete"] == "0", mission
+            g.fire("MissionStateChangedEvent", MissionName=mission, MissionState=4)
+            expected = {k for k, segment in story.items() if segment == visit["id"]} if i == 0 else set()
+            before = checks(g)
+            assert set(before) & story.keys() == expected, mission
+            # Legacy side fallbacks must at least belong to this visit.
+            assert all(data["LOCATIONS"][k]["segment"] == visit["id"] for k in before), mission
+            assert (status(g)["complete"] == "1") == (visit["kind"] == "finale")
+            g.fire("MissionCompleteEvent", MissionName=mission)
+            assert checks(g) == before
+            seen.update(expected)
+    assert seen == story.keys()
+
+
+def test_prefixes_cups_and_manual_finishes_cannot_pay_story_or_goal(game: Game) -> None:
+    for mission in ("MIS_SARG_TEST", "MIS_MEGA_FINAL_UNKNOWN", "MIS_NEFCITY_01_EXTRA", "MIS_SAV_LORE"):
+        game.fire("MissionCompleteEvent", MissionName=mission)
+    game.fire("MissionCompleteEvent", MissionName="MIS_ZURK_ARENA_BRONZE_CUP")
+    assert checks(game) == ["side:zurkies_bronze"]
+    game.lua.execute("""
+        RANDO_HUB.finish(RANDO_HUB.dest('nefcity_1'), 'by hand')
+        RANDO_HUB.finish(RANDO_HUB.dest('finale'), 'by hand')
+    """)
+    assert checks(game) == ["side:zurkies_bronze"]
+    assert status(game)["complete"] == "0"
+
+
+def test_parade_skip_without_an_event_needs_a_confirmed_write(game: Game) -> None:
+    game.lua.execute("""
+        RANDO_CAMPAIGN_RT.native_ok = function(op) return op == 'set_state' end
+        RANDO_CAMPAIGN_RT.mission_call = function(op, name, cb, state)
+            assert(op == 'set_state' and name == 'MIS_INTRO' and state == 4)
+            RANDO_CAMPAIGN_RT.known[name] = {state = state}
+            cb({kind=op, name=name, code=11, after=state})
+        end
+    """)
+    assert not game.eval("RANDO.collect('planet:corson_v', 'destination corson_intro finished')")
+    game.eval("RANDO_HUB.end_prologue()")
+    assert checks(game) == ["planet:corson_v"]
+    game.fire("MissionCompleteEvent", MissionName="MIS_INTRO")
+    assert checks(game) == ["planet:corson_v"]
+
+
+def test_story_query_discards_a_scan_across_loads(game: Game) -> None:
+    game.lua.execute("""
+        RANDO_CAMPAIGN_RT.native_ok = function(op) return op == 'query' end
+        RANDO_CAMPAIGN_RT.refresh = function(names, cb) HARNESS.reply = cb end
+    """)
+    run = int(status(game)["run"])
+    assert game.call("ap_story", "ap-other", run, True) == "game or slot changed"
+    assert game.call("ap_story", SEED, run + 1, True) == "game or slot changed"
+    assert game.h.reply is None
+    assert game.call("ap_story", SEED, run, True) == "pending"
+    game.lua.execute("RANDO.loads_seen = (RANDO.loads_seen or 0) + 1; HARNESS.reply({MIS_INTRO={code=11, after=4}})")
+    assert game.call("ap_story", SEED, run, False) == "scene changed"
+    assert not checks(game)
+
+
+def test_story_checks_survive_restore_without_inventing_a_revisit(game: Game) -> None:
+    game.fire("MissionCompleteEvent", MissionName="MIS_SARG_01_FIRST_VISIT")
+    exported = game.eval("rando_export_chunk(1)")
+    later = Game(RATCHETRA)
+    later.call("ap_set_seed", SEED, OPTIONS)
+    assert later.run_until(lambda: status(later)["state"] == "restoring")
+    later.fire("MissionCompleteEvent", MissionName="MIS_SARG_02_REVISIT_SHIPS")
+    assert not checks(later)
+    assert later.eval(f"rando_import_state((function() {exported} end)())")
+    later.fire("MissionCompleteEvent", MissionName="MIS_SARG_01_FIRST_VISIT")
+    later.fire("MissionCompleteEvent", MissionName="MIS_SARG_01_CLANKPUZZLE")
+    assert checks(later) == ["planet:sargasso"]
+    later.fire("MissionCompleteEvent", MissionName="MIS_SARG_02_REVISIT_SHIPS")
+    assert set(checks(later)) == {"planet:sargasso", "story2:sargasso", "side:sargasso_trudi"}
+
+
 def test_items_are_given_once_in_order(game: Game) -> None:
     batch = [["access:savali", ""], ["weapon:enforcer", "Bob"], ["filler:bolts:2500", ""]]
     assert game.call("ap_receive", 1, batch) == "3"
@@ -558,7 +649,7 @@ def test_report_says_what_the_bridge_saw(game: Game) -> None:
     game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=1, CurrentXP=1200)
     receive(game, "access:savali")
     report = game.call("ap_report")
-    assert report.startswith("APRiftApart bridge 0.4.6 (protocol 4)")
+    assert report.startswith("APRiftApart bridge 0.4.8 (protocol 4)")
     assert "state ready, seed " + SEED in report
     assert "WeaponLevelUpEvent: 1 seen (last: CurrentXP=1200, NewLevel=1, PrevLevel=0, WeaponName=WEAPON_ENFORCER)" \
         in report
@@ -952,23 +1043,31 @@ def test_coordinates_alone_open_a_planet(game: Game) -> None:
     assert playable(game, "viceron_1", ["viceron"], ["nefcity_1", "torren_1"]) is True
 
 
-def test_early_scarstu_landing_does_not_complete_the_city(game: Game) -> None:
-    """Replay the Epic ship event. Seed generation still requires the city before this visit."""
-    receive(game, "access:corson_v", "access:nefarious_city", "access:scarstu", "hoverboots", "map_o_matic")
+def track_entry_hero(game: Game) -> None:
+    """Simulate an active first mission. The hub should select the hero before querying it."""
     game.lua.execute("""
-        RANDO.state.current_planet = 'nefarious_city'
-        local h = RANDO_HUB.state()
-        h.started, h.phase, h.current = true, 'hub', 'nefcity_1'
-        h.done.corson_intro, h.n_done = 1, 1
-        -- The ship has already activated the destination mission. Observe the real hub's hero request.
         RANDO_CAMPAIGN_RT.native_ok = function(op) return op == 'query' end
         RANDO_CAMPAIGN_RT.refresh = function(missions, cb)
-            cb({ MIS_ZURK_01_VISIT_01 = {code = 11, after = 2} })
+            assert(HARNESS.requested_hero)
+            HARNESS.queried_mission = missions[1]
+            cb({ [missions[1]] = {code = 11, after = 2} })
         end
         rivet.hero_play_as = function(hero)
             HARNESS.requested_hero = hero
             error('already playing as that hero')
         end
+    """)
+
+
+def test_early_scarstu_landing_does_not_complete_the_city(game: Game) -> None:
+    """Replay the Epic ship event. Seed generation still requires the city before this visit."""
+    receive(game, "access:corson_v", "access:nefarious_city", "access:scarstu", "hoverboots", "map_o_matic")
+    track_entry_hero(game)
+    game.lua.execute("""
+        RANDO.state.current_planet = 'nefarious_city'
+        local h = RANDO_HUB.state()
+        h.started, h.phase, h.current = true, 'hub', 'nefcity_1'
+        h.done.corson_intro, h.n_done = 1, 1
     """)
     assert game.run_until(lambda: status(game)["shuffle"] == "on")
     game.fire("PlanetMenuAcceptEvent", DestinationCheckpointName="CHK_ZURK_00_DEFAULT",
@@ -979,6 +1078,7 @@ def test_early_scarstu_landing_does_not_complete_the_city(game: Game) -> None:
     assert game.eval("RANDO_HUB.running().id") == "scarstu_1"
     assert game.run_until(lambda: game.h.requested_hero is not None), game.logs[-10:]
     assert game.h.requested_hero == "rivet"
+    assert game.h.queried_mission == "MIS_ZURK_01_VISIT_01"
     assert game.eval("RANDO_HUB.state().n_done") == 1
     assert not game.eval("RANDO_HUB.state().done.nefcity_1")
     assert not game.eval("RANDO.state.access.sargasso")
@@ -990,6 +1090,30 @@ def test_scarstu_hero_override_is_local_to_first_visit(game: Game) -> None:
     for visit in game.eval("RANDO_CAMPAIGN.hub_destinations()").values():
         expected = "rivet" if visit.id == "scarstu_1" else visit.hero
         assert game.eval(f"RANDO_HUB.dest('{visit.id}').hero") == expected
+
+
+def test_story_visit_entry_heroes(game: Game) -> None:
+    """Check both the AP world and the hub's actual request against the story visits in PLAYTEST.md."""
+    import runpy
+
+    expected = {
+        "corson_intro": "ratchet", "nefcity_1": "ratchet", "sargasso_1": "rivet", "scarstu_1": "rivet",
+        "savali_1": "ratchet", "cordelion_1": "ratchet", "blizar_1": "rivet", "torren_1": "rivet",
+        "scarstu_2": "rivet", "ardolis_1": "ratchet", "sargasso_2": "rivet",
+        "savali_2": "ratchet", "viceron_1": "rivet", "finale": "ratchet",
+    }
+    data = runpy.run_path(str(ROOT / "worlds" / "rac_rift_apart" / "data.py"))
+    assert {visit["id"]: visit["hero"] for visit in data["SEGMENTS"]} == expected
+
+    track_entry_hero(game)
+    requested = {}
+    activate = game.eval("RANDO_HUB.activate")
+    for visit in game.eval("RANDO_SEED.hub.destinations").values():
+        game.h.requested_hero = game.h.queried_mission = None
+        activate(visit)
+        assert game.h.queried_mission == visit.missions[1], visit.id
+        requested[visit.id] = game.h.requested_hero
+    assert requested == expected
 
 
 @pytest.mark.parametrize("completed", [False, True])

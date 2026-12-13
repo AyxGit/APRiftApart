@@ -305,10 +305,10 @@ def test_client_debug_and_report(world, tmp_path) -> None:
         reports = list(tmp_path.glob("RiftApart_report_*.txt"))
         assert len(reports) == 1
         text = reports[0].read_text(encoding="utf-8")
-        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.6 (protocol 4)")
+        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.8 (protocol 4)")
         assert "server not connected" in text
         assert "slot options: " in text and "bolt_multiplier=2" in text
-        assert "APRiftApart bridge 0.4.6 (protocol 4)" in text
+        assert "APRiftApart bridge 0.4.8 (protocol 4)" in text
         assert "state waiting" in text
         assert not ctx.want_report
 
@@ -325,6 +325,112 @@ def test_client_debug_and_report(world, tmp_path) -> None:
         assert "debug=off" in game.call("ap_status")
         assert commands("/debug sideways") is False
         await ctx.shutdown()
+
+    asyncio.run(run())
+
+
+def test_stuck_report_stays_local_and_audits_split_slots(world, tmp_path) -> None:
+    async def run():
+        from worlds.rac_rift_apart.client import RiftApartCommandProcessor
+        from worlds.rac_rift_apart.story import story_report
+
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        ctx.slot_data["independent_checks"] = True
+        ctx.report_dir = str(tmp_path)
+        commands = RiftApartCommandProcessor(ctx)
+        try:
+            assert not commands("/stuck")
+            await ctx.tick()
+            game.frame(10)
+            game.call("rando_mark_restored")
+            await ctx.tick()
+            assert "independent_checks=on" in game.call("ap_status")
+            assert commands("/stuck ship pad")
+            await ctx.tick()
+            report, = tmp_path.glob("RiftApart_stuck_*.txt")
+            ref = report.stem.split("_")[-1]
+            assert len(ref) == 8 and "ship pad" in report.read_text()
+            assert game.call("ap_stuck_info", ref, False) in report.read_text()
+            assert not ctx.sent_checks
+            table = world.locations.LOCATION_KEY_TO_ID
+            states = "MIS_NEFCITY_01=2,OBJ_NEFCITY_BAZAAR=complete,MIS_SARG_GEMQUEST=4"
+            keys = ["planet:nefarious_city", "side:sargasso_trudi"]
+            present = {table[k] for k in keys}
+            lines = story_report(f"ok|{states}|{','.join(keys)}", present | {table["story2:nefarious_city"]}, present)
+            assert "1/2 confirmed complete | 0 to recheck" in lines[0]
+            assert any("Side activities | 1/1 confirmed complete" in s for s in lines)
+            assert any("Reach the Bazaar [complete]" in s and "story2:nefarious_city open" in s for s in lines)
+        finally:
+            await ctx.shutdown()
+
+    asyncio.run(run())
+
+
+def test_story_watch_is_read_only_and_reports_each_source(world) -> None:
+    async def run():
+        from worlds.rac_rift_apart.client import RiftApartCommandProcessor
+
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        commands = RiftApartCommandProcessor(ctx)
+        lines = []
+        ctx.story.log = lines.append
+        try:
+            assert commands("/story") is False
+            await ctx.tick()
+            game.frame(10)
+            game.call("rando_mark_restored")
+            await ctx.tick()
+            game.lua.execute("""
+                RANDO_CAMPAIGN_RT.native_ok = function(op) return op == 'query' end
+                RANDO_CAMPAIGN_RT.mission_call = function(op, m, cb)
+                    assert(op == 'query')
+                    HARNESS.queries = (HARNESS.queries or 0) + 1
+                    local result = {code=11, after=0}
+                    if m == 'MIS_NEFCITY_01' or m == 'MIS_MEGA_FINALE' then result.after = 4 end
+                    if m == 'MIS_SAV_01' then result.code = 9 end
+                    if m == 'MIS_INTRO' then HARNESS.reply = cb else cb(result) end
+                end
+            """)
+            table = world.locations.LOCATION_KEY_TO_ID
+            ctx.checked_locations.add(table["planet:nefarious_city"])
+            assert commands("/story watch")
+            await ctx.tick()
+            assert game.h.queries == 15 and ctx.story.deadline
+            game.lua.execute("HARNESS.reply({code=11, after=0})")
+            await ctx.tick()
+            assert any("0/19 confirmed complete | 3 to recheck | 1 unverified" in line for line in lines)
+            assert any("planet:nefarious_city AP only" in line and "story2:nefarious_city open (recheck)" in line
+                       for line in lines)
+            assert any("MIS_SAV_01 unknown" in line for line in lines)
+            assert not ctx.sent_checks and not ctx.goal_sent and game.call("ap_checks", 1) == "0|"
+            game.fire("MissionCompleteEvent", MissionName="MIS_NEFCITY_01")
+            await ctx.tick()
+            assert game.h.queries == 15
+            assert set(ctx.sent_checks) == {table["planet:nefarious_city"], table["story2:nefarious_city"]}
+
+            async def rescan():
+                lines.clear()
+                ctx.story.next_scan = 0
+                await ctx.tick()
+                game.lua.execute("HARNESS.reply({code=11, after=0})")
+                await ctx.tick()
+
+            await rescan()
+            assert any("story2:nefarious_city local only" in line for line in lines)
+            ctx.checked_locations.update(ctx.sent_checks)
+            await rescan()
+            assert any("2/19 confirmed complete" in line for line in lines)
+            await rescan()
+            assert not lines and len(ctx.sent_checks) == 2 and not ctx.goal_sent
+            assert commands("/story off") and not ctx.story.target
+            assert commands("/story")
+            ctx.server_seed_name = "different"
+            await ctx.tick()
+            assert not ctx.story.target and "slot changed" in lines[-1]
+        finally:
+            await ctx.shutdown()
 
     asyncio.run(run())
 

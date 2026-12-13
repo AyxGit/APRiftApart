@@ -17,7 +17,7 @@ from .locations import LOCATION_GROUPS, LOCATION_NAME_TO_ID, LOCATIONS, SEGMENTS
 from .options import RiftApartOptions
 from .regions import create_regions, set_completion
 
-WORLD_VERSION = "0.4.6"
+WORLD_VERSION = "0.4.8"
 
 
 def launch_client(*args: str) -> None:
@@ -63,6 +63,7 @@ class RiftApartWorld(World):
     def __init__(self, multiworld, player: int) -> None:
         super().__init__(multiworld, player)
         self.location_keys: list[str] = []
+        self.independent_checks = True
         self.starting_keys: list[str] = []
         self.progressive_steps = 0         # copies of each Progressive weapon (progressive_weapons); see items.steps
         self.tracker_steps = 0             # under Universal Tracker: the real slot's progressive_steps
@@ -80,6 +81,7 @@ class RiftApartWorld(World):
         slot_data = (getattr(self.multiworld, "re_gen_passthrough", None) or {}).get(self.game)
         if not slot_data:
             return
+        self.independent_checks = bool(slot_data.get("independent_checks", False))
         # Earlier versions always precollected both gadgets, including Hoverboots.
         if "shuffle_hoverboots" not in slot_data:
             self.options.shuffle_hoverboots = self.options_dataclass.type_hints["shuffle_hoverboots"].from_any(False)
@@ -220,6 +222,7 @@ class RiftApartWorld(World):
             "shuffle_map_o_matic": bool(self.options.shuffle_map_o_matic),
             "story_objective_checks": bool(self.options.story_objective_checks),
             "arena_checks": bool(self.options.arena_checks),
+            "independent_checks": self.independent_checks,
             "shop_checks": bool(self.options.shop_checks),
             "shop_progression_max_price": self.options.shop_progression_max_price.value,
             "death_link": bool(self.options.death_link),

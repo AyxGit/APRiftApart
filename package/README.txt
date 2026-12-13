@@ -15,8 +15,21 @@ AP SENT with shop text enabled. NO AP CHECK marks the one-bolt pistol.
 TRAVEL
   Once the hub starts, use /ship in the connected client or hold LB + RB + LT + RT +
   Back/View on one XInput controller with the game in focus. Use during normal play.
+  On a USB DualSense hold L1 + R1 + L2 + R2 + Create. Release before repeating.
   This loads the city ship checkpoint and can autosave. Jump at the ship prompt if needed.
   You can leave the Gastropub through the weapons-check door after the first meeting.
+  For a wrong landing, stay still and use /stuck with an optional note. Keep the
+  game open. The client prints the local log path and a reference to share with Codex.
+  If a confirmed opening checkpoint leaves you on the pad, the bridge requests
+  Restart from Last Checkpoint once. Unsaved progress since that checkpoint can be lost.
+
+STORY CHECKS
+  New slots separate five early objectives from their mission completions.
+  All six side activities have independent triggers. Older slots keep their rules.
+  Run /story in the connected client to compare each mission with its local and AP
+  checks. Use /story watch to see changes every 20 seconds and /story off to stop.
+  The scan is read-only. If a row still says "recheck" after the next scan, save a
+  /report and include the affected row when reporting the issue.
 
 MULTIWORLD RECOVERY
   In the connected Rift Apart client, /audit compares your slot to local progress.

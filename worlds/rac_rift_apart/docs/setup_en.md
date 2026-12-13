@@ -86,12 +86,17 @@ RatchetRA on its own); only the story's own order still applies: a second visit 
 the stories that give Phantom Dash (Nefarious City) and the Hurlshot (Torren IV).
 
 After the hub starts, use `/ship` or hold LB + RB + LT + RT + Back/View together on one XInput
-controller with the game in focus. Release the buttons before repeating. The city checkpoint can
+controller with the game in focus. On a USB DualSense hold L1 + R1 + L2 + R2 + Create.
+Release the buttons before repeating. The city checkpoint can
 autosave. Use this during ordinary play, outside cutscenes, combat, menus and the finale.
 It opens the native cockpit without granting coordinates or marking a mission complete.
 Jump at the prompt if the cockpit does not open automatically. On the first Scarstu visit the
 weapons-check door can open from inside after the meeting, before an arena win.
 The generator still expects Nefarious City to be finished first.
+
+For a first-visit ship landing at the wrong place, wait at the pad. If a matching opening
+checkpoint loads but your hero stays on the pad, the bridge requests a single restart from
+that checkpoint. This can discard unsaved progress. Use `/stuck` to log a failed recovery.
 
 The client log tells you what it is waiting for. Useful commands:
 
@@ -102,12 +107,25 @@ The client log tells you what it is waiting for. Useful commands:
 | `/unsaved` | Start without restoring or saving RatchetRA's progress. Progress is then **not** saved between game sessions |
 | `/resync` | Send every checked location to the server again |
 | `/report` | Save a report of what the game side sees (for bug reports and playtests) to Archipelago's `logs` folder |
+| `/stuck [note]` | Save the active mission, checkpoint, position and recent travel locally. Keep the game open and share the printed reference with Codex on this PC. |
 | `/shop` | With `shop_checks`: list what buying each of Ms. Zurkon's weapons still for sale sends (also listed each time her shop opens) |
 | `/shop_text on` / `off` | With `shop_checks`, on Windows: her weapon descriptions say what buying each sends (on by default), or go back to the game's own text |
 | `/debug on` | Write every action of the game bridge to rivet_hook's log (`/debug off` stops it) |
 | `/audit` | Compare coordinates, gadgets and base weapons with the connected slot's receipts |
+| `/story` | Compare native mission states, local story checks and AP acknowledgements for this slot |
+| `/story watch` / `/story off` | Show changes every 20 seconds or stop watching. A disconnect or a new run stops the watch. |
 | `/ship` | Return to Nefarious City's ship from normal gameplay after the hub starts |
 | `/repair list` | Show the local recovery commands and supported items |
+
+### Reading story checks
+
+Run `/story` during gameplay with the 0.4.8 bridge and client. New slots show separate totals for
+19 story checks and six side activities. An early objective can finish while its mission stays active.
+A completed mission counts as
+confirmed when both the local save and AP have its check. `recheck` means the three records
+disagree. Wait for the server to respond and scan again. `unverified` means the game did not
+return a usable mission state. If a mismatch persists, save a `/report` and include the
+affected lines from `/story`. The scan leaves missions and AP history untouched.
 
 ### Local save repairs
 

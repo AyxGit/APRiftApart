@@ -36,13 +36,15 @@
 --   * 0.4.4: the APW1 helper takes back a purchased weapon before processing later AP rewards.
 --   * 0.4.5: queued item notices and explicit local recovery through the APR1 helper.
 --   * 0.4.6: city ship and pub exit, per-visit hero overrides, Gastropub and Battleplex checks.
+--   * 0.4.7: exact story mission checks and read-only mission queries for /story.
+--   * 0.4.8: independent story milestones and side missions, delayed boarding, /stuck and landing recovery.
 --
 -- The client talks to this file through rivet_hook's pipe bridge ([bridge] enabled = true in rivet.toml) with
 -- script.exec. Every function the client calls starts with ap_ and returns a string.
 
 AP_BRIDGE = AP_BRIDGE or {}
 local A = AP_BRIDGE
-A.VERSION = "0.4.6"
+A.VERSION = "0.4.8"
 A.PROTOCOL = 4
 A.WRITTEN_FOR_KIT = "10.0.39"       -- RatchetRA v0.75
 
@@ -204,22 +206,41 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- locations: recorded as checked, never paid
 -- ------------------------------------------------------------------------------------------------------------
-local cups = {
+-- Epic 3.630.1.0 activity links and objective graphs. build_data.py exports these
+-- same bindings to the AP client. Retain all location IDs from earlier worlds.
+A.STORY_STEPS = {
+  MIS_NEFCITY_01 = {key="planet:nefarious_city", objective="OBJ_NEFCITY_BAZAAR", label="Reach the Bazaar"},
+  MIS_BLIZAR = {key="planet:blizar_prime", objective="OBJ_BLIZAR_OSHA_DROID_SEARCH", label="Find the Science Bots"},
+  MIS_MOL_01_FIRST_VISIT = {key="planet:torren_iv", objective="OBJ_MOL_SALVAGE_PIRATES_INVASION_SLINGSHOT_FIRST_USE", label="First Hurlshot traversal"},
+  MIS_CORD_01_FIRST_VISIT = {key="planet:cordelion", objective="OBJ_CORD_DRAIN", label="Drain the flooded room"},
+  MIS_ARD_01_FIRST_VISIT = {key="planet:ardolis", objective="OBJ_ARD_SAVE_PIERRE", label="Rescue Pierre"},
+}
+A.SIDE_MISSIONS = {
+  MIS_ARD_BAR = "side:ardolis_mapomatic",
+  MIS_BLIZAR_OPTIONAL_SURVEYOR = "side:blizar_chef",
+  MIS_SARG_GEMQUEST = "side:sargasso_trudi",
   MIS_ZURK_ARENA_BRONZE_CUP = "side:zurkies_bronze",
   MIS_ZURK_ARENA_SILVER_CUP = "side:zurkies_silver",
   MIS_ZURK_ARENA_GOLD_CUP = "side:zurkies_gold",
 }
-local collect = R.collect
-function R.collect(lid, why)
-  local S = R.state
-  if not (RANDO_SEED and RANDO_SEED.ap and S) then return collect(lid, why) end
-  if not RANDO_SEED.locations[lid] or S.collected[lid] then return false end
-  -- RatchetRA can pay all three cups as a fallback on a story mission or destination finish.
-  if (A.options or {}).arena_checks then
-    for mission, key in pairs(cups) do
-      if lid == key and why ~= "mission " .. mission then return false end
+local function independent() return (A.options or {}).independent_checks == true end
+-- Each visit's first mission is its story check. The second Sargasso mission in
+-- visit 1 is the Clank puzzle, not the invasion. Five visits have two AP IDs.
+local story = {}
+for _, visit in ipairs(RANDO_CAMPAIGN and RANDO_CAMPAIGN.SEGMENTS or {}) do
+  for _, name in ipairs(visit.missions) do story[name] = {} end
+  for lid, id in pairs(RANDO_CAMPAIGN.LOCATION_SEGMENT) do
+    local loc = DB.locations[lid]
+    if id == visit.id and loc and (loc.kind == "planet" or loc.kind == "story") then
+      table.insert(story[visit.missions[1]], lid)
     end
   end
+  table.sort(story[visit.missions[1]])
+end
+
+local function record_location(lid, why, label)
+  local S = R.state
+  if not RANDO_SEED.locations[lid] or S.collected[lid] then return false end
   local loc = DB.locations[lid]
   S.collected[lid] = true
   S.paid[lid] = true           -- RatchetRA never pays its own item here
@@ -227,8 +248,35 @@ function R.collect(lid, why)
   R.mark_changed()
   A.trace("check", lid, "(" .. tostring(why or (loc and loc.trigger)) .. ")")
   R.history("location " .. lid .. " (" .. tostring(why or (loc and loc.trigger)) .. ") checked for Archipelago")
-  R.say("Archipelago: " .. ((loc and loc.name) or lid), { type = "corner", duration = 3 })
+  R.say("Archipelago: " .. (label or (loc and loc.name) or lid), { type = "corner", duration = 3 })
   return true
+end
+
+local collect = R.collect
+function R.collect(lid, why)
+  local S = R.state
+  if not (RANDO_SEED and RANDO_SEED.ap and S) then return collect(lid, why) end
+  local loc = DB.locations[lid]
+  if loc and (loc.kind == "planet" or loc.kind == "story") then
+    -- The parade skip can finish by a successful native write without an event.
+    -- Counts, prefixes, a manual finish and advancing to a later planet are not proof.
+    if not (lid == "planet:corson_v" and why == "destination corson_intro finished"
+        and S.hub and S.hub.prologue_ended and RANDO_CAMPAIGN_RT.mission_state("MIS_INTRO") == 4) then
+      return false
+    end
+  elseif loc and loc.kind == "side" then
+    -- In a split slot only the exact mission handler below can record a side check.
+    -- Older seeds may have placed progression using the hub's visit fallback.
+    if independent() or why == "paid with the planet"
+        or (A.options.arena_checks and lid:match("^side:zurkies_")) then return false end
+  end
+  return record_location(lid, why)
+end
+
+local on_finale = R.on_finale
+function R.on_finale(name)
+  if RANDO_SEED and RANDO_SEED.ap and name ~= "MIS_MEGA_FINALE" then return end
+  return on_finale(name)
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -324,7 +372,7 @@ A.WEAPON_LEVEL_MAX = 10          -- Omega weapons go to 10; the world only has l
 A.HERO_LEVEL_MAX = 100
 A.early_events = {}              -- level-ups seen before the save was restored: handled once it is
 for _, set in ipairs({ "ap_levels", "ap_progressive", "ap_shop", "ap_removed", "ap_manual",
-                       "ap_objective_checks", "ap_arena_wins" }) do
+                       "ap_objective_checks", "ap_arena_wins", "ap_story_steps" }) do
   local known = false
   for _, name in ipairs(R.MERGE_SETS or {}) do if name == set then known = true end end
   if R.MERGE_SETS and not known then table.insert(R.MERGE_SETS, set) end
@@ -1323,6 +1371,32 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- The first pub meeting has a separate objective. Wait for its post-meeting step before sending
 -- the check. A hub destination finish or a skipped objective alone must never pay it.
+-- A state-2 notification can also accompany a skip. Accept an explicit non-skipped
+-- completion, or a start -> done -> next objective sequence within this mission.
+local function story_step(mission, objective, event)
+  local step = A.STORY_STEPS[mission]
+  if not (step and independent() and A.ready() and type(objective) == "string" and objective ~= "") then return end
+  local S = R.state
+  if S.collected[step.key] then return end
+  local previous = (S.ap_story_steps or {})[step.key]
+  local next_step
+  if objective == step.objective then
+    if event == "skip" then next_step = "skipped"
+    elseif event == 1 then next_step = "active"
+    elseif event == 2 and previous == "active" then next_step = "pending"
+    elseif event == "complete" and previous ~= "skipped" then next_step = "complete" end
+  elseif event == 1 and previous == "pending" then
+    next_step = "complete"
+  end
+  if not next_step or previous == next_step then return end
+  S.ap_story_steps = S.ap_story_steps or {}
+  S.ap_story_steps[step.key] = next_step
+  R.mark_changed()
+  if next_step == "complete" then
+    record_location(step.key, mission .. "/" .. step.objective, step.label)
+  end
+end
+
 local PUB_MISSION = "MIS_ZURK_01_VISIT_01"
 local PUB_MEETING = "OBJ_ZURK_03_PUB_ZURKON_CINE"
 local PUB_AFTER = "OBJ_ZURK_03_PUB_POST_MEET_ZURKON_CINE"
@@ -1352,6 +1426,11 @@ end
 if R.subscribe then
   R.subscribe("MissionObjectiveCompleteEvent", function(ev)
     local f = ev.fields or {}
+    if f.IsSkipping == true or tonumber(f.IsSkipping) == 1 then
+      story_step(f.MissionName, f.ObjectiveName, "skip")
+    elseif f.IsSkipping == false or tonumber(f.IsSkipping) == 0 then
+      story_step(f.MissionName, f.ObjectiveName, "complete")
+    end
     if pub_enabled() and f.MissionName == PUB_MISSION and f.ObjectiveName == PUB_MEETING
         and (f.IsSkipping == true or tonumber(f.IsSkipping) == 1) then
       R.state.ap_pub_step = nil
@@ -1365,14 +1444,16 @@ end
 local function count(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end; return n end
 local on_mission_state = R.on_mission_state
 function R.on_mission_state(name, state, ...)
-  if RANDO_SEED and RANDO_SEED.ap and R.state and (A.options or {}).arena_checks == true
-      and type(name) == "string" then
-    local cup = cups[name]
-    local challenge = name:match("^MIS_ZURK_ARENA_CHALLENGE_([ABC][1-6])$")
-    if cup or challenge then
-      -- MissionState 4 is CompleteFinished. MissionCompleteEvent uses this same handler.
-      if state ~= 4 then return false end
-      if cup then return R.collect(cup, "mission " .. name) end
+  if RANDO_SEED and RANDO_SEED.ap and R.state and type(name) == "string" and (state == 3 or state == 4) then
+    -- RatchetRA treats cleaning (3) as finished and counts arbitrary mission
+    -- prefixes. Only a finished event for a registered mission is authoritative.
+    if state ~= 4 or not A.ready() then return false end
+    local side = A.SIDE_MISSIONS[name]
+    if side and (independent() or side:match("^side:zurkies_")) then
+      return record_location(side, "mission " .. name)
+    end
+    local challenge = (A.options or {}).arena_checks and name:match("^MIS_ZURK_ARENA_CHALLENGE_([ABC][1-6])$")
+    if challenge then
       local S = R.state
       S.ap_arena_wins = S.ap_arena_wins or {}
       local n = count(S.ap_arena_wins)
@@ -1382,6 +1463,14 @@ function R.on_mission_state(name, state, ...)
       A.trace("check", "arena:" .. (n + 1), name)
       item_notice("Archipelago: Battleplex " .. (n + 1) .. "/15")
       return true
+    end
+    if not story[name] then
+      A.trace("unmapped mission", name)
+      return false
+    end
+    local step = independent() and A.STORY_STEPS[name]
+    for _, lid in ipairs(story[name]) do
+      if not step or lid ~= step.key then record_location(lid, "mission " .. name) end
     end
   end
   return on_mission_state(name, state, ...)
@@ -1409,6 +1498,7 @@ local on_objective = R.on_objective
 if on_objective then
   function R.on_objective(mission, objective, state, ...)
     pcall(A.note_objective, mission, objective, state)
+    story_step(mission, objective, state)
     pub_step(mission, objective, state)
     return on_objective(mission, objective, state, ...)
   end
@@ -1483,11 +1573,229 @@ do
     end
     H.ap_home = H.go_home
   end
+  -- Ship landing positions from Epic 3.630.1.0 level data. These are only
+  -- touchdown guards. Resolve the destination from the live visit and catalog.
+  local pads = {
+    CHK_SARG_GELFACTORY_LANDINGPAD = {149.99, 9.30, -329.70},
+    CHK_ZURK_LANDING_SHIP = {1, 7, 42},
+    CHK_SAV_01_LANDING = {-506.99, 356.02, 173.37},
+    CHK_BLIZAR_B_LANDINGPAD_DESTROYED = {30.19, 32.12, 74.33},
+    CHK_BLIZAR_A_LANDINGPAD = {29.19, 32.13, 72.48},
+    CHK_MOL_START = {-164.41, 108.13, 200.05},
+    CHK_CORD_A_START = {-201.80, 190.54, 25.11},
+    CHK_ARD_START = {20.48, 2.35, 26.41},
+    CHK_ZORDOOM_START = {-136.04, 1.76, 797.88},
+  }
+
+  -- A visit can have multiple intros. Only resume a playable post-scene
+  -- objective that uniquely matches a registered opening on this planet.
+  local function resume_point(d, objective)
+    local catalog = RANDO_TRAVEL.catalog
+    local entries = catalog and catalog.done and catalog.planets[d.planet]
+    if not entries then return end
+    local openings = {}
+    for _, cp in ipairs(H.intros_of(d)) do openings[cp] = true end
+    local opening = H.opening_cp(d)
+    if opening then openings[opening] = true end
+    local found
+    for name in pairs(entries) do
+      local base = name:match("^(CHK_.+)_POSTCINE$") or name:match("^(CHK_.+)_POSTINTRO$")
+      if base and openings[base] and entries[base]
+          and name:gsub("^CHK_", "OBJ_"):gsub("_LEGACY_", "_") == objective then
+        if found then return end
+        found = name
+      end
+    end
+    return found
+  end
+
+  local trip, incident
+  local function resume_landing(m, s)
+    local pid, pad = m.planet, pads[m.dest]
+    if not pad or not s.access[pid] then return end
+    local h, run, start = H.state(), s.run, H.frame
+    local d = h.current and H.dest(h.current)
+    if not (d and d.kind == "planet" and d.visit == 1 and d.planet == pid) then return end
+    local mission = d.missions[1]
+    local obj = h.obj[mission]
+    local target = obj and obj.s == 1 and resume_point(d, obj.o)
+    if not target or target == m.dest then return end
+    local objective, grounded, staged = obj.o, false, nil
+    trip = m
+    A.trace("travel", d.id, m.dest, "expects", target)
+    local function check_pad()
+      local current = h.obj[mission]
+      if trip ~= m or s ~= R.state or s.run ~= run or h ~= H.state() or not A.ready()
+          or not H.enabled() or s.current_planet ~= pid or not s.access[pid]
+          or h.current ~= d.id or h.phase ~= "away" or H.expect or H.menu or H.return_at or request
+          or h.done[d.id] or s.collected["planet:" .. pid] or H.frame - start > 3600
+          or not current or current.s ~= 1 or current.o ~= objective
+          or (s.ap_objectives or {})[mission .. "/" .. objective] then return end
+      local cp = RANDO_TRAVEL.last_checkpoint
+      if R.loading or H.launch or H.hero_job or not rivet.scene_ready()
+          or not cp or cp.planet ~= pid or not cp.name or cp.name:find("^CHK_TRANSITION_TO_")
+          or (cp.frame and RANDO_TRAVEL.frame - cp.frame < H.SETTLE) then
+        H.after(15, check_pad, "AP wait for landing")
+        return
+      end
+      if staged then
+        -- Restart uses the game's LAST checkpoint. Refuse the original ship
+        -- pad, a stale checkpoint, a non-load trigger, or any other location.
+        if cp == staged or cp.name ~= target or cp.loaded ~= true then return end
+      elseif cp.name ~= m.dest then return end
+      local hero = rivet.hero()
+      if not hero or hero == 0 then return end
+      local x,y,z = rivet.position(hero)
+      if not x then return end
+      -- Loaded can mean still descending. Wait for the actual pad, then
+      -- allow the landing script to release the hero before warping once.
+      if not grounded and y > pad[2] + 0.7 then
+        H.after(10, check_pad, "AP wait for touchdown")
+        return
+      end
+      if math.abs(y-pad[2]) > 0.7 or (x-pad[1])^2 + (z-pad[3])^2 > 2^2 then return end
+      if not grounded then
+        grounded = true
+        H.after(90, check_pad, "AP settle on pad")
+        return
+      end
+      if RANDO_CAMPAIGN_RT.mission_state(mission) ~= 2 then return end
+      if staged then
+        -- The game can mark the opening loaded while the hero remains on
+        -- the ship pad. Use the pause menu event once. Never emulate death.
+        trip = nil
+        local ok, result = pcall(rivet.queue_event, "UIOptionsRestartCheckpointEvent", {})
+        A.trace("travel", "restart checkpoint", target, ok, result)
+        if not ok or not result then
+          item_notice("Use Restart from Last Checkpoint to resume the mission.")
+        else
+          -- A queued menu event is not proof of a reload. Report failure
+          -- without retrying if the original hero is still stuck on the pad.
+          H.after(H.SETTLE * 2, function()
+            if R.state ~= s or run ~= s.run or not A.ready() or R.loading or not rivet.scene_ready()
+                or H.menu or H.expect or H.launch or request or h.current ~= d.id
+                or s.current_planet ~= pid or RANDO_TRAVEL.last_checkpoint ~= cp
+                or rivet.hero() ~= hero or h.done[d.id] or h.obj[mission] ~= current then return end
+            local a,b,c = rivet.position(hero)
+            if a and (a-pad[1])^2+(b-pad[2])^2+(c-pad[3])^2 <= 4 then
+              A.trace("travel", "restart unconfirmed", target)
+              item_notice("Still at the pad? Use Restart from Last Checkpoint.")
+            end
+          end, "AP verify restart")
+        end
+        return
+      end
+      staged = cp
+      A.trace("travel", "resume", mission, target)
+      if H.go(pid, target, d, false, "AP resume " .. objective) then
+        H.after(H.SETTLE * 2, check_pad, "AP verify resume")
+      end
+    end
+    H.after(H.SETTLE * 2, check_pad, "AP resume opening")
+    return target
+  end
+
+  if H and H.on_arrival and H.on_arrival ~= H.ap_arrival then
+    local arrival = H.on_arrival
+    function H.on_arrival(pid, from)
+      trip, incident = nil, nil
+      local m, s = H.menu, R.state
+      local incoming = m and m.planet == pid and from ~= pid and A.ready() and H.enabled() and not H.expect
+      local result = arrival(pid, from)
+      if incoming and result and not H.menu and s == R.state then
+        A.trace("travel", from, "->", pid, m.dest)
+        resume_landing(m, s)
+      end
+      return result
+    end
+    H.ap_arrival = H.on_arrival
+  end
   local function available()
     return A.ready() and H and H.enabled() and H.started() and not R.loading and rivet.scene_ready()
         and not (H.launch or H.expect or H.ladder or H.hero_job or H.return_at)
         and (not H.menu or rivet.time() - H.menu.at > H.MENU_WINDOW)
         and vendor_load ~= (R.loads_seen or 0) and not A.purchases[1]
+  end
+  -- Sample a few loaded enemy actors for comparison across reloads. A sample
+  -- cannot prove that no enemies exist or that combat AI is running.
+  local function enemy_sample(x,y,z)
+    local found = {}
+    for _, actor in ipairs(rivet.actors("\\enemy\\", 12)) do
+      local a,b,c = rivet.position(actor)
+      if a and (a-x)^2 + (b-y)^2 + (c-z)^2 <= 50^2 then
+        found[#found+1] = string.format("%s %.1f %.1f %.1f", rivet.name(actor):sub(1,65), a,b,c)
+        if #found == 3 then break end
+      end
+    end
+    return #found > 0 and table.concat(found, ", ") or "none nearby in sample"
+  end
+
+  -- /stuck is local and read-only. Keep only the last reference in memory.
+  -- A follow-up can request the same guarded landing check, never an arbitrary warp.
+  function ap_stuck(seed, run, id)
+    if not A.ready() or seed ~= RANDO_SEED.seed or R.state.run ~= run then return "game or slot changed" end
+    if type(id) ~= "string" or #id ~= 8 or not id:match("^%x+$") then return "invalid reference" end
+    local s, h = R.state, H.state()
+    local pid, cp = s.current_planet, RANDO_TRAVEL.last_checkpoint or {}
+    local d = h.current and H.dest(h.current)
+    local lines = {"Rift Apart stuck " .. id, A.describe({bridge=A.VERSION, run=run, frame=H.frame,
+      planet=pid, access=not not s.access[pid], visit=h.current, phase=h.phase,
+      done=d and not not h.done[d.id], checked=not not s.collected["planet:" .. tostring(pid)],
+      loading=not not R.loading, ready=rivet.scene_ready(), travelling=not not (H.launch or H.expect or request)}),
+      "checkpoint " .. A.describe(cp)}
+    local hero = not R.loading and rivet.scene_ready() and rivet.hero()
+    local x,y,z
+    if hero and hero ~= 0 then x,y,z = rivet.position(hero) end
+    lines[#lines+1] = x and string.format("position %.3f %.3f %.3f", x,y,z) or "position unavailable"
+    if x then
+      local ok, enemies = pcall(enemy_sample, x,y,z)
+      lines[#lines+1] = A.describe({hero=rivet.name(hero), deaths=A.dl.deaths,
+        enemy_shuffle=RANDO_ENEMY and RANDO_ENEMY.enabled(), enemy_sample=ok and enemies or "unavailable"})
+    end
+    for _, mission in ipairs(d and d.missions or {}) do
+      local o = h.obj[mission] or {}
+      lines[#lines+1] = A.describe({mission=mission, cached_state=RANDO_CAMPAIGN_RT.mission_state(mission),
+          objective=o.o, state=o.s, opening=o.o and resume_point(d, o.o)})
+    end
+    for i = #A.notes, 1, -1 do
+      local line = A.notes[i]
+      if line:find("] travel ", 1, true) or line:find("] ship ", 1, true) or line:find("] death ", 1, true) then
+        lines[#lines+1] = line:sub(1, 175)
+        if #lines >= 13 then break end
+      end
+    end
+    local obj = d and h.obj[d.missions[1]]
+    incident = {id=id, seed=seed, state=s, run=run, load=R.loads_seen, cp=cp, planet=pid, visit=h.current,
+      objective=obj and obj.o, at=rivet.time(), x=x, y=y, z=z, text=table.concat(lines, "\n")}
+    return incident.text
+  end
+  function ap_stuck_info(id, resume)
+    local r = incident
+    if not r or r.id ~= id then return "No matching live report." end
+    if not resume then return r.text end
+    local s, h = R.state, H.state()
+    if not available() or request or H.menu or r.seed ~= RANDO_SEED.seed or r.state ~= s
+        or s.run ~= r.run or s.current_planet ~= r.planet or R.loads_seen ~= r.load
+        or h.current ~= r.visit or RANDO_TRAVEL.last_checkpoint ~= r.cp or rivet.time()-r.at > 300 then
+      return "Scene changed or report expired. Run /stuck again."
+    end
+    local d = r.visit and H.dest(r.visit)
+    local mission = d and d.missions[1]
+    local obj = h.obj[mission]
+    local pad = pads[r.cp.name]
+    if not (pad and r.x and d and not h.done[d.id] and h.phase == "away" and r.cp.planet == r.planet
+        and not s.collected["planet:" .. r.planet] and obj and obj.o == r.objective and obj.s == 1
+        and not (s.ap_objectives or {})[mission .. "/" .. obj.o]
+        and RANDO_CAMPAIGN_RT.mission_state(mission) == 2) then return "No verified opening to resume." end
+    local hero = rivet.hero()
+    if not hero or hero == 0 then return "Wait for gameplay." end
+    local x,y,z = rivet.position(hero)
+    if not x or (x-r.x)^2+(y-r.y)^2+(z-r.z)^2 > 1 or math.abs(y-pad[2]) > 0.7
+        or (x-pad[1])^2+(z-pad[3])^2 > 4 then return "Hero moved or outside the pad." end
+    local target = resume_landing({planet=r.planet, dest=r.cp.name}, s)
+    if not target then return "No verified opening to resume." end
+    incident = nil
+    return "Queued landing check for " .. target
   end
   local function visit()
     if not available() then return end
@@ -1668,6 +1976,9 @@ do
       if not valid() then seen = nil; return end
       if not H.state().done.nefcity_1 and rivet.signal(p.group, "Activate") == false then seen = nil; return end
       t.activated = true
+      -- Epic can accept the signal but drop boarding on the activation frame.
+      -- Wait for the ship and cockpit view to settle after the pad itself loads.
+      t.board_after = A.frames + 65
       if not H.state().done.nefcity_1 then H.state().ap_city_away = true; R.mark_changed() end
       A.trace("ship", "activated city ship")
     end
@@ -1684,7 +1995,7 @@ do
       end
     end
     sargasso_offer(t)
-    if request and not t.pending and not t.offering and A.frames >= request.after then
+    if request and not t.pending and not t.offering and A.frames >= t.board_after then
       local board = t.enter and valid() and boarding(t.enter, p)
       if not board then seen = nil; return end
       request, t.ground, t.cool = nil, nil, A.frames + 120
@@ -2023,6 +2334,7 @@ function ap_status()
     "shop_owned=" .. tostring(A.owned_sent),
     "shop_helper=" .. (A.shop_channel() and "ready" or "missing"),
     "repairs=1",
+    "independent_checks=" .. (independent() and "on" or "off"),
     "repair=" .. (A.repair_result or ""),
     "shop_sent=" .. tostring(A.shop_sent),
     "shop_pending=" .. tostring(#A.purchases),
@@ -2082,6 +2394,56 @@ function ap_checks(page)
   local out = {}
   for i = (page - 1) * A.PAGE + 1, math.min(#keys, page * A.PAGE) do out[#out + 1] = keys[i] end
   return tostring(#keys) .. "|" .. table.concat(out, ",")
+end
+
+-- /story requests one fresh native query per registered mission, then polls for the
+-- result. Do not feed the answers back into on_mission_state or write to the save.
+do
+  local scan
+  function ap_story(seed, run, begin)
+    local S, D = R.state, RANDO_CAMPAIGN_RT
+    if A.state_name() ~= "ready" or seed ~= RANDO_SEED.seed or run ~= (S.run or 0) then
+      return "game or slot changed"
+    end
+    if R.loading or not rivet.scene_ready() then return "wait for gameplay" end
+    if begin then
+      if not D or not next(story) then return "missing RatchetRA campaign scripts" end
+      local ok, why = D.native_ok("query")
+      if not ok then return why or "mission queries unavailable" end
+      if D.native.cur or #D.native.queue > 0 then return "mission helper busy" end
+      local job = {state = S, load = R.loads_seen}
+      scan = job
+      local names = GEN.sorted_keys(story)
+      if independent() then
+        for _, m in ipairs(GEN.sorted_keys(A.SIDE_MISSIONS)) do names[#names + 1] = m end
+      end
+      D.refresh(names, function(answers)
+        local states = {}
+        for _, m in ipairs(names) do
+          local r = answers[m]
+          local state = r and r.code == 11 and r.after or "?"
+          states[#states + 1] = m .. "=" .. tostring(state)
+          local step = independent() and A.STORY_STEPS[m]
+          if step then
+            states[#states + 1] = step.objective .. "=" .. ((S.ap_story_steps or {})[step.key] or "open")
+          end
+        end
+        job.result = table.concat(states, ",")
+      end)
+    end
+    if not scan or scan.state ~= S or scan.load ~= R.loads_seen then return "scene changed" end
+    if not scan.result then return "pending" end
+    local keys = {}
+    for lid in pairs(S.collected) do
+      local loc = DB.locations[lid]
+      if loc and (loc.kind == "planet" or loc.kind == "story"
+          or (independent() and loc.kind == "side")) then keys[#keys + 1] = lid end
+    end
+    table.sort(keys)
+    local result = "ok|" .. scan.result .. "|" .. table.concat(keys, ",")
+    scan = nil
+    return result
+  end
 end
 
 -- the story objectives seen done, in the order they were: "<total>|mission/objective,..." (a page of

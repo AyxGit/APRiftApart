@@ -21,7 +21,11 @@ cover only the result stated. An open box can mean a live retest is still needed
 - [x] Repeat on the installed bridge. Native flight from Corson V landed with Rivet and Clank.
   With debug positioning inside the pub, the installed fix moved the closed door to its open
   target. `/ship` returned to Ratchet in the city cockpit with the Bazaar still active and level bits zero.
-- [ ] Check dialogue on a fresh first landing and walk through the automatic exit after the meeting.
+- [x] Compare all 14 starting characters with the [mission catalog](PLAYTEST.md#character-by-story-visit)
+  and test each hero request in the Lua harness against the generated AP world.
+- [ ] Check dialogue on a fresh first Scarstu landing and walk through the automatic exit after the meeting.
+- [ ] Verify the remaining ten visits on Epic. Prioritize the partner change at the second pub visit,
+  Rivet's solo arrival on Viceron and reloads during the character switches on Savali and in the finale.
 - [ ] Complete the early Scarstu visit, finish the city and verify both stories
   after a reload. Check the Phantom Dash requirement and the player's ability to leave each planet
   before changing the generation rules.
@@ -73,8 +77,18 @@ cover only the result stated. An open box can mean a live retest is still needed
 
 ## Story, gadgets and DeathLink
 
-- [x] Confirm four story checks from the first two destinations. The current pool has 19 story locations,
-  ten first missions and nine second missions. A recorded objective does not automatically send a check.
+- [x] The December 12 run sent four story checks from the first two destinations. The old bridge could
+  award the second Corson V check early. In 0.4.7 that check requires the finale.
+- [x] [Isolate the story checks](PLAYTEST.md#story-checks) and compare the game, local save and AP.
+  Epic recognized 15 mission IDs. A replay with simulated events confirmed 19 story checks across 14 visits.
+- [x] Replay the five independent objectives and six side missions on an isolated server. All 25
+  story and side checks agreed across the bridge, client and server with automatic collection disabled.
+- [ ] Use `/story watch` for a full live playthrough. Confirm both Sargasso visits, five early objectives,
+  all six side activities and the finale. Investigate any mismatch that persists across scans.
+- [x] Confirm a physical USB DualSense opens the cockpit with L1 + R1 + L2 + R2 + Create.
+- [x] Capture a live Sargasso incident with `tools/stuck.py`. Read the same reference back.
+- [ ] Verify the automatic [checkpoint restart](PLAYTEST.md#resuming-a-first-visit) on Epic with
+  normal enemy behaviour and unchanged DeathLink counts. Confirm normal post-unlock landings.
 - [ ] Identify missing bosses and story objectives from `/report` and map them to their visits. See
   [objective tracking](TODO.md#boss-fights-and-story-objectives-about-8-or-dozens).
 - [x] Identify the Glitch message. At 23:50:01 the server awarded Glitch from Corson V's second story mission.

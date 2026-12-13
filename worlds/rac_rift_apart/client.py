@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import secrets
 import time
 from typing import Any
 
@@ -46,6 +47,7 @@ from .locations import LOCATION_ID_TO_KEY, LOCATION_KEY_TO_ID, LOCATIONS
 from .hero_health import parse_answer, zero_health
 from .repairs import Repairs
 from .ship import ShipShortcut
+from .story import StoryAudit
 from .vendor_text import ProcessMemory, VendorText, lock_labels, reward_text
 
 PROTOCOL = "4"
@@ -184,6 +186,19 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
         logger.info("Asking the game for a report.")
         return True
 
+    def _cmd_story(self, mode: str = "") -> bool:
+        """Compare story checks with live missions. /story watch follows changes, /story off stops."""
+        return self.ctx.story.request(self.ctx, mode.lower())
+
+    def _cmd_stuck(self, *note: str) -> bool:
+        """Save a local travel snapshot and print a reference to share with Codex. Optional short note."""
+        status = self.ctx.game_status
+        if not self.ctx.seed_text or status.get("state") != "ready" or status.get("seed") != self.ctx.seed_text:
+            logger.warning("Connect the matching game and slot before using /stuck.")
+            return False
+        self.ctx.stuck_request = (self.ctx.seed_text, int(status["run"]), " ".join(note)[:300])
+        return True
+
     def _cmd_ship(self) -> bool:
         """Return to the city cockpit during gameplay. The game may autosave."""
         status = self.ctx.game_status
@@ -255,6 +270,7 @@ class RiftApartContext(CommonContext):
         self.want_debug = False           # /debug: the bridge's trace (ap_status says whether it is on)
         self.want_report = False          # /report: asked for, answered at the next poll
         self.ship_request: tuple[str, int] | None = None
+        self.stuck_request: tuple[str, int, str] | None = None
         self.report_dir: str | None = None    # where reports go (default: Archipelago's logs folder)
         self.deaths_seen: int | None = None   # the game's death count last seen (None: not looked at yet)
         self.pending_kill: str | None = None  # a DeathLink from someone else, until the game has passed it on
@@ -280,6 +296,7 @@ class RiftApartContext(CommonContext):
         self.companion_on = True              # /companion: this client saves RatchetRA's progress
         self.companion_next = 0.0
         self.repairs = Repairs(logger.info)
+        self.story = StoryAudit(logger.info)
 
     # ------------------------------------------------------------------ server
     async def server_auth(self, password_requested: bool = False) -> None:
@@ -291,6 +308,7 @@ class RiftApartContext(CommonContext):
     def on_package(self, cmd: str, args: dict) -> None:
         if cmd == "Connected":
             self.repairs.reset()
+            self.story.reset()
             if self.message_seed != self.seed_text:
                 self.hud_messages.clear()
                 self.announced_sends.clear()
@@ -366,6 +384,7 @@ class RiftApartContext(CommonContext):
 
     async def disconnect(self, allow_autoreconnect: bool = False) -> None:
         self.ship_request = None
+        self.stuck_request = None
         self.repairs.reset()
         self.slot_data = {}
         if not self.vendor_text_busy:
@@ -410,7 +429,14 @@ class RiftApartContext(CommonContext):
             self.problem(f"The game's bridge speaks protocol {status.get('protocol')}, this client {PROTOCOL}: "
                          f"install the matching lua/20_ap_bridge.lua.")
             return
+        if self.slot_data.get("independent_checks"):
+            if "independent_checks" not in status:
+                self.problem("This slot needs the 0.4.8 or newer Lua bridge for independent checks.")
+                return
+            if status["independent_checks"] != "on":
+                self.options_sent = False
         await self.playtest_requests(status)
+        await self.story.tick(self, status)
         if ship:
             seed, run = ship
             if (status.get("state") == "ready" and status.get("seed") == seed == self.seed_text
@@ -418,7 +444,7 @@ class RiftApartContext(CommonContext):
                 try:
                     logger.info("%s", await self.game_call("ap_ship", seed, run))
                 except LuaError as error:
-                    logger.warning("Ship unavailable. Check the 0.4.6 bridge installation. %s", error)
+                    logger.warning("Ship unavailable. Check the bridge installation. %s", error)
             else:
                 logger.warning("Ship request cancelled because the active game or slot changed.")
 
@@ -507,6 +533,14 @@ class RiftApartContext(CommonContext):
 
     async def playtest_requests(self, status: dict[str, str]) -> None:
         """/debug and /report, whatever state the game is in (a report is most useful when something is stuck)."""
+        if self.stuck_request:
+            seed, run, note = self.stuck_request
+            self.stuck_request = None
+            if (status.get("seed") == self.seed_text == seed and status.get("state") == "ready"
+                    and status.get("run") == str(run)):
+                await self.save_stuck(seed, run, note)
+            else:
+                logger.warning("Cancelled /stuck because the game or slot changed.")
         if status.get("state") == "no_ratchetra":
             if self.want_report:
                 self.want_report = False
@@ -523,6 +557,23 @@ class RiftApartContext(CommonContext):
                 report += f"\n\n== story objectives seen done ({len(objectives)}, in order)\n" + \
                           "\n".join(f"  {key}" for key in objectives)
             self.save_report(report)
+
+    async def save_stuck(self, seed: str, run: int, note: str) -> None:
+        ref = secrets.token_hex(4).upper()
+        try:
+            report = await self.game_call("ap_stuck", seed, run, ref)
+            if not report.startswith(f"Rift Apart stuck {ref}\n"):
+                logger.warning("Travel report unavailable (%s).", report)
+                return
+            folder = self.report_dir or Utils.user_path("logs")
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, f"RiftApart_stuck_{ref}.txt")
+            with open(path, "x", encoding="utf-8") as file:
+                file.write(f"{report}\n{time.strftime('%Y-%m-%d %H:%M:%S')} | {note}\n")
+        except (LuaError, BridgeError, OSError) as error:
+            logger.warning("Could not save /stuck. Check the game connection, bridge and logs folder. %s", error)
+            return
+        logger.info("Local report saved to %s. Stay put and tell Codex “Rift stuck %s”.", path, ref)
 
     async def read_objectives(self) -> list[str]:
         """The story objectives the game reported done (ap_objectives, paged), for future objective checks."""
@@ -772,11 +823,13 @@ class RiftApartContext(CommonContext):
 
 async def game_loop(ctx: RiftApartContext) -> None:
     shortcut = ShipShortcut()
+    next_press = 0.0
     while not ctx.exit_event.is_set():
         try:
             await ctx.tick()
         except BridgeError as error:
             ctx.repairs.reset()
+            ctx.story.reset()
             if ctx.game_status:
                 logger.info("Lost the game connection.")
                 ctx.game_status = {}
@@ -787,9 +840,10 @@ async def game_loop(ctx: RiftApartContext) -> None:
         deadline = time.monotonic() + POLL_SECONDS
         while not ctx.exit_event.is_set() and time.monotonic() < deadline:
             status = ctx.game_status
-            active = (shortcut.get_state is not None and ctx.seed_text and status.get("state") == "ready"
+            active = (shortcut.available and ctx.seed_text and status.get("state") == "ready"
                       and status.get("seed") == ctx.seed_text and status.get("shuffle") == "on")
-            if active and shortcut.pressed():
+            if active and shortcut.pressed() and time.monotonic() >= next_press:
+                next_press = time.monotonic() + 2  # some native pads briefly drop input on a warp
                 ctx.ship_request = (ctx.seed_text, int(status.get("run", 0)))
                 break
             try:
