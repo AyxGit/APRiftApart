@@ -11,7 +11,7 @@ helper with the Epic addresses:
 
 | File | What it is |
 |---|---|
-| `rando_give.dll` | RatchetRA v0.75's helper (v7), built for the Epic exe. Use it **instead of** the one in RatchetRA's release. |
+| `rando_give.dll` | RatchetRA v0.75's helper (v7) with the APRiftApart shop extension, built for Epic. |
 | `rando_give_core.h` | RatchetRA's `SOURCE/DLL/rando_give_core.h` with the Epic addresses and expected bytes. Nothing else differs. |
 
 Everything else is the same on Epic: rivet_hook finds its own addresses by pattern (all 68 of its patterns are in
@@ -39,7 +39,11 @@ The exe: `RiftApart.exe` from the Epic Games Store, file version 3.630.1.0, 106,
 
 - **Without the game** (`tools/helper_check.py`): the helper's own check code, compiled from `rando_give_core.h`,
   accepts this exe for everything it does: items, story missions, armor pieces, mission state, planet unlocks and
-  planetary travel. Its two pattern searches each match once. The unchanged Steam helper refuses the same exe.
+  planetary travel. Its two pattern searches each match once. The shop extension also verifies the complete
+  removal handler. The unchanged Steam helper refuses the same exe.
+- **AP shop helper** (Epic 3.630.1.0, 2026-12-13) took back the purchased Enforcer, refunded a repeat buy,
+  and allowed a later delivery through bridge 0.4.4. See [playtest results](../PLAYTEST.md).
+  The Steam build still needs a test with the Steam exe.
 - **In the game** (2026-12-12, rivet_hook 2.0.1, RatchetRA v0.75 kit 10.0.39, New Game): the helper reported
   `ready` and the same checks as above. It had replaced the armor handler and ran on every frame, and it completed a
   real call into the game's mission code during the intro. All 16 RatchetRA scripts loaded.
@@ -58,22 +62,25 @@ you whether the Steam helper would accept the exe.
 
 ## Rebuild the DLL
 
-`rando_give.dll` is reproducible: the same source always gives the same bytes. You need LLVM 18 (`clang`,
-`lld-link`, `llvm-dlltool`; 18.1.8 was used) and a RatchetRA v0.75 checkout. From Git Bash (or Linux, or WSL):
+Use a RatchetRA v0.75 checkout (4b0b079) and LLVM 18.1.8 with `clang`, `lld-link` and `llvm-dlltool`.
+From the APRiftApart repository root, run
 
-```sh
-cp -r RatchetRA/SOURCE/DLL build-epic
-cp APRiftApart/epic/rando_give_core.h build-epic/rando_give_core.h
-cd build-epic
-export MSYS_NO_PATHCONV=1   # Git Bash only: otherwise lld-link's /dll switches are turned into file paths
-sh build.sh
-sha256sum out/rando_give.dll
+```powershell
+python tools/build_shop_helpers.py C:\path\to\RatchetRA --llvm C:\path\to\llvm\bin
+Get-FileHash -Path dist\helpers\*\rando_give.dll
 ```
 
-The result must be byte for byte `epic/rando_give.dll`, SHA-256
-`ad629fa93044af11b309d066d6a769142c992533204cc15934bbdcd99fd2604f`. To check your toolchain first, build RatchetRA's
-folder unchanged: it gives RatchetRA's own `rando_give.dll`, SHA-256
-`8055703e7dd7f48e16aa5a081d6795c15d515a52802bd0d70aafe88b54640744`.
+The script first reproduces both stock DLLs byte for byte. It then builds the AP versions with
+`native/ap_shop.h` in a temporary copy of the platform layer. The extension checks the removal handler on startup
+and limits shop removals to the 16 vendor items and Burst Pistol. The separate APR1 request for a confirmed
+local repair also allows five gadgets, Bouncer, Pixelizer and RYNO 8. Both use the same checked handler.
+The package builder checks the following SHA-256 digests
+of the shipped copies in `epic/` and `steam/`.
+
+| Store | AP shop helper SHA-256 |
+|---|---|
+| Epic | `de8993f285755cc3ea5484da387b34d59e843e930dc8f2ee684dd2f35ae19499` |
+| Steam | `a54e906ad37592e4309a4ce14899fae58df445010b4413b5f7e1dee2b570df83` |
 
 ## If the game is updated
 
@@ -145,5 +152,5 @@ on `0x671e500` in the Epic exe, the `PLAYERS_GLOBAL` address the checker worked 
 
 ## License
 
-`rando_give.dll` and `rando_give_core.h` in this folder are RatchetRA's helper (MIT License, copyright 2026 MegaRay)
-with only its addresses and expected bytes changed. See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+These builds use RatchetRA's helper (MIT License, copyright 2026 MegaRay) with APRiftApart's shop extension
+and Epic address changes. See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

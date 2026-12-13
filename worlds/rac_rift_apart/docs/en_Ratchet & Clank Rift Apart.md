@@ -42,6 +42,9 @@ Hoverboots and the Map-O-Matic are always given at the start, along with a few r
 Weapon and hero levels are locations Archipelago adds; RatchetRA has none. Without `progressive_weapons` a weapon's
 levels only need the weapon and never hold anything anyone needs, so no seed asks you to grind.
 
+The parade can end before Ratchet receives the Burst Pistol. Archipelago shuffles it like every other weapon.
+It can count toward your random starting weapons. With `starting_weapons: 0`, every weapon starts in the pool.
+
 ## Progressive weapons
 
 With `progressive_weapons: manual_leveling`, weapons work as in the Ratchet & Clank 3 world. Each weapon has a stack
@@ -53,7 +56,7 @@ of **Progressive** items (Progressive Enforcer, Progressive Ricochet, ...):
 - The last one also gives its Omega upgrade (levels 6 to 10) when `omega_weapons` is on.
 
 A weapon at its cap is locked at the start of its level: it gains no XP until its next Progressive item arrives, and
-the XP it earns meanwhile is lost. The Burst Pistol from the prologue counts as its first Progressive item.
+the XP it earns meanwhile is lost. The first Progressive Burst Pistol gives you the weapon, even after the parade skip.
 
 Pair it with `weapon_level_checks: up_to_level_5`: a weapon's level checks then need that many of its Progressive
 items, and may hold your other weapons' Progressive items, so leveling one weapon can unlock the next. Nothing you
@@ -69,11 +72,14 @@ room: the last Progressive item of a weapon then lifts every level left.
 
 ## Shop checks
 
-With `shop_checks`, Ms. Zurkon sells her own weapons as in the normal game, and buying each one the first time is a
-location. The weapon you buy is yours. It is also still in the item pool. If it reaches you before you buy it (its
-item, or with `progressive_weapons` its first Progressive copy), her shop shows it owned and won't sell it, so its
-check is sent for you at once, without paying; the same happens, after a few seconds, if you come to own it any
-other way. With `progressive_weapons`, a weapon you buy stays at level 1 until its Progressive items raise the cap.
+With `shop_checks`, the first purchase of each of 16 weapons spends bolts and checks one location. Archipelago sends
+the assigned reward to its recipient. The AP shop helper takes back the game's copy of the weapon. You keep the
+weapon if Archipelago sends it to you, even when it comes from that very purchase.
+
+If you receive a weapon before buying it, the game marks it owned and stops selling it. The bridge checks that
+location automatically so it stays reachable. A weapon detected as owned by the game also triggers this after
+two ownership checks. The one-bolt Burst Pistol that may appear after the parade skip has no shop location.
+With shop checks on, the bridge locks that row until you receive the pistol from Archipelago.
 
 Each weapon belongs to the visit whose story puts it on sale, for example the Enforcer and Shatterbomb in the prologue
 and the Headhunter on Ardolis. Bolts are not part of the logic, so `shop_progression_max_price` (10,000 by default)
@@ -86,7 +92,11 @@ a game restart brings the game's own text back until the client writes it again 
 game). A long reward is cut to fit the description's space. `/shop_text off` puts the game's text back.
 
 Each time you open her shop, the client's window also lists what buying each weapon still for sale (on planets you
-can reach) sends, cheapest first; `/shop` lists it any time.
+can reach) sends, cheapest first. Use `/shop` any time. Checked purchases drop off this list. Reopen the vendor
+to see a padlock on checked weapons you haven't received. With shop text on, **AP SENT** distinguishes those
+rows from ordinary story locks. **NO AP CHECK** marks the one-bolt Burst Pistol. Receiving the weapon restores
+its normal name and shop requirements. These names may also appear on other screens while the weapon is locked.
+If a repeat purchase still goes through, the bridge requests removal and queues a refund at the listed base price.
 
 ## Raritanium checks
 
@@ -155,7 +165,7 @@ name of the player who found them.
 ## Is there anything I should know?
 
 This integration is new and has not yet been played through. The game needs rivet_hook and RatchetRA's full release,
-and only version 3.630.1.0 is supported: Steam, or the Epic Games Store with APRiftApart's rebuilt helper DLL. See the
+and only version 3.630.1.0 is supported. Use APRiftApart's matching helper DLL for Steam or the Epic Games Store. See the
 setup guide.
 
 The level-up events have been watched in the game: they name the weapon in a way the bridge matches, and count levels
@@ -165,9 +175,9 @@ level cap holds back (it works through RatchetRA's weapon records, and until Rat
 as normal and only their level checks wait). The client's `/game` command says whether the multipliers and caps are
 active.
 
-The 0.4.0 options are new too. The purchase, shop and death events they listen for have been watched in the game,
-but no seed has used them yet. DeathLink's kill was tried by hand in a running game (HP set to 0: Ratchet died and
-came back at full HP), not yet during a seed. The client's `/game` command shows both options' state.
+The Epic playtest confirmed the shop's purchase events. Check `/report` for the helper status and any failed
+requests. If the helper is missing, purchases may leave you with the game's weapon. DeathLink's kill was tried by
+hand in a running game. The client's `/game` command shows both options' state.
 
 Weapon XP items (`weapon_xp_percent`) are given the way RatchetRA gives its own XP rewards: to an Omega weapon you
 hold first, otherwise to the weapon you hold with the least XP. Whether the level shown follows at once or at the

@@ -3,10 +3,21 @@ https://github.com/AyxGit/APRiftApart
 
 This download holds everything except rivet_hook:
   GAME_FOLDER\           RatchetRA {ratchetra} (MegaRay, MIT) with the Archipelago bridge (scripts\20_ap_bridge.lua)
-  helpers\steam\         RatchetRA's rando_give.dll, for the Steam version
+  helpers\steam\         RatchetRA's rando_give.dll with AP shop support for Steam
   helpers\epic\          the same helper built for the Epic Games Store version
   rac_rift_apart.apworld the Archipelago world
   Install-APRiftApart.bat
+
+With shop_checks enabled, look for "shop helper ready" in /report before buying.
+Reopen the shop after buying. Checked, unowned rows should show a padlock and
+AP SENT with shop text enabled. NO AP CHECK marks the one-bolt pistol.
+
+MULTIWORLD RECOVERY
+  In the connected Rift Apart client, /audit compares your slot to local progress.
+  Use /repair list for names, then preview one change such as /repair match Glitch,
+  /repair add Sargasso or /repair remove Burst Pistol. Use /repair cancel to discard it.
+  /repair apply backs up local progress before applying it. Check the game afterward.
+  See Local save repairs in the setup guide for limits and rollback instructions.
 
 INSTALL
   1. Install rivet_hook 2.0.1 (not included): https://github.com/neptuwunium/rivet_hook/releases
@@ -24,8 +35,8 @@ https://github.com/AyxGit/APRiftApart/blob/main/worlds/rac_rift_apart/docs/setup
 UNINSTALL
   Delete from the game folder: the *_rando_*.lua files, enemy.lua and 20_ap_bridge.lua in scripts,
   rando_give.dll, and rivet.toml (or put back the one in APRiftApart_backup). Delete
-  rac_rift_apart.apworld from Archipelago's custom_worlds folder. The game's own files and your saves
-  are never changed; RatchetRA's progress is in rando_companion\randomizer_saves.
+  rac_rift_apart.apworld from Archipelago's custom_worlds folder. RatchetRA's progress and repair
+  backups are in rando_companion\randomizer_saves. Uninstalling does not reverse in-game changes.
 
 LICENSES
   LICENSE.txt (APRiftApart), THIRD_PARTY_NOTICES.md, RatchetRA\LICENSE.txt and

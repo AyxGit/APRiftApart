@@ -10,14 +10,14 @@ from worlds.AutoWorld import WebWorld, World
 from worlds.LauncherComponents import Component, Type, components, launch
 
 from . import data
-from .items import (DUD_ITEMS, GAME_NAME, ITEM_GROUPS, ITEM_NAME_TO_ID, ITEMS, ITEMS_BY_NAME, MAX_LEVEL,
+from .items import (GAME_NAME, ITEM_GROUPS, ITEM_NAME_TO_ID, ITEMS, ITEMS_BY_NAME, MAX_LEVEL,
                     PROGRESSIVE_OF, RiftApartItem, classification, copies_for_level, item_pool_keys, pick_filler,
                     progressive, steps, weapon_keys)
 from .locations import LOCATION_GROUPS, LOCATION_NAME_TO_ID, LOCATIONS, SEGMENTS, excluded
 from .options import RiftApartOptions
 from .regions import create_regions, set_completion
 
-WORLD_VERSION = "0.4.2"
+WORLD_VERSION = "0.4.5"
 
 
 def launch_client(*args: str) -> None:
@@ -96,14 +96,13 @@ class RiftApartWorld(World):
         self.random.shuffle(locked)
         start += locked[:self.options.extra_starting_coordinates.value]
 
-        weapons = [key for key in weapon_keys(self) if key not in DUD_ITEMS]
+        weapons = weapon_keys(self)
         self.random.shuffle(weapons)
         start += weapons[:self.options.starting_weapons.value]
 
         if progressive(self):
             self.progressive_steps = MAX_LEVEL + 1
-            # a weapon you start with is its first Progressive item; the prologue's Burst Pistol is one too
-            start = [PROGRESSIVE_OF.get(key, key) for key in start] + [PROGRESSIVE_OF[key] for key in sorted(DUD_ITEMS)]
+            start = [PROGRESSIVE_OF.get(key, key) for key in start]
 
         self.starting_keys = list(dict.fromkeys(start))
         for key in self.starting_keys:
@@ -190,7 +189,7 @@ class RiftApartWorld(World):
         kind = classification(info.key)
         if info.category == "progressive_weapon" and self.level_check_copies(data.ITEMS[info.key]["weapon"]):
             kind = ItemClassification.progression   # a copy you start with, or one made outside the pool
-        elif info.category == "weapon" and info.key not in DUD_ITEMS and self.level_check_copies(info.key):
+        elif info.category == "weapon" and self.level_check_copies(info.key):
             kind = ItemClassification.progression   # its level checks need it
         return RiftApartItem(name, kind, info.id, self.player)
 

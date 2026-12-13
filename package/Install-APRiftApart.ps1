@@ -168,8 +168,11 @@ function Get-TomlValue([string[]]$lines, [string]$section, [string]$key) {
     $in = $false
     foreach ($line in $lines) {
         $l = ($line -replace "#.*$", "").Trim()
-        if ($l -match '^\[(.+)\]$') { $in = ($Matches[1].Trim() -eq $section); continue }
-        if ($in -and $l -match "^$key\s*=\s*(.+)$") { return $Matches[1].Trim().Trim('"') }
+        # rivet_hook rewrites TOML with double-quoted table and key names.
+        if ($l -match '^\[(.+)\]$') { $in = ($Matches[1].Trim().Trim('"') -ceq $section); continue }
+        if ($in -and $l -match '^([^=]+)=(.+)$' -and $Matches[1].Trim().Trim('"') -ceq $key) {
+            return $Matches[2].Trim().Trim('"')
+        }
     }
     return $null
 }

@@ -2,9 +2,8 @@
 
     python tools/build_package.py <RatchetRA v0.75 player release: its .zip or its extracted folder>
 
-Writes dist/APRiftApart-<version>.zip. rivet_hook is not included. Every RatchetRA file is checked against the
-release's own SHA256SUMS.txt, and its rando_give.dll against the hash epic/README.md gives for RatchetRA's helper, so
-the package only ever carries RatchetRA's files as released. RatchetRA's companion window is left out: the
+Writes dist/APRiftApart-<version>.zip. rivet_hook is not included. Check the release and its stock helper,
+then substitute the two verified builds with AP shop support. RatchetRA's companion window is left out: the
 Archipelago client does its job (worlds/rac_rift_apart/companion.py).
 """
 
@@ -22,7 +21,10 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 RELEASE = "v0.75"
 STEAM_HELPER_SHA256 = "8055703e7dd7f48e16aa5a081d6795c15d515a52802bd0d70aafe88b54640744"
-EPIC_HELPER_SHA256 = "ad629fa93044af11b309d066d6a769142c992533204cc15934bbdcd99fd2604f"
+SHOP_HELPERS = {
+    "epic": "de8993f285755cc3ea5484da387b34d59e843e930dc8f2ee684dd2f35ae19499",
+    "steam": "a54e906ad37592e4309a4ce14899fae58df445010b4413b5f7e1dee2b570df83",
+}
 LEFT_OUT = {"GAME_FOLDER/rando_companion/RandoCompanion.ps1", "GAME_FOLDER/rando_companion/Start-Companion.bat"}
 
 
@@ -76,17 +78,17 @@ def main() -> int:
     check_release(files)
     subprocess.run([sys.executable, str(ROOT / "tools" / "build_apworld.py")], check=True)
     version = json.loads((ROOT / "worlds" / "rac_rift_apart" / "archipelago.json").read_text(encoding="utf-8"))["world_version"]
-    epic = (ROOT / "epic" / "rando_give.dll").read_bytes()
-    if sha256(epic) != EPIC_HELPER_SHA256:
-        raise SystemExit("epic/rando_give.dll is not the build epic/README.md describes")
 
     out: dict[str, bytes] = {}
     for name, data in files.items():
         if name.startswith("GAME_FOLDER/") and name not in LEFT_OUT and name != "GAME_FOLDER/rando_give.dll":
             out[name] = data
     out["GAME_FOLDER/scripts/20_ap_bridge.lua"] = (DIST / "20_ap_bridge.lua").read_bytes()
-    out["helpers/steam/rando_give.dll"] = files["GAME_FOLDER/rando_give.dll"]
-    out["helpers/epic/rando_give.dll"] = epic
+    for store, digest in SHOP_HELPERS.items():
+        helper = (ROOT / store / "rando_give.dll").read_bytes()
+        if sha256(helper) != digest:
+            raise SystemExit(f"{store}/rando_give.dll does not match the AP shop build")
+        out[f"helpers/{store}/rando_give.dll"] = helper
     out["helpers/epic/README.md"] = (ROOT / "epic" / "README.md").read_bytes()
     out["rac_rift_apart.apworld"] = (DIST / "rac_rift_apart.apworld").read_bytes()
     for name in ("Install-APRiftApart.ps1", "Install-APRiftApart.bat"):

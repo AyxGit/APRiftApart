@@ -34,9 +34,6 @@ ITEM_ID_TO_KEY: dict[int, str] = {info.id: info.key for info in ITEMS.values()}
 GATING_GADGETS = {req for loc in data.LOCATIONS.values() for req in loc["requires"]
                   if data.ITEMS.get(req, {}).get("category") == "gadget"}
 
-# The prologue hands out a Burst Pistol whatever happens, so finding another adds nothing.
-DUD_ITEMS = {"weapon:burst_pistol"}
-
 FILLER_KEYS = [key for key, value in data.ITEMS.items() if value["category"] == "filler"]
 
 ITEM_GROUPS: dict[str, set[str]] = {
@@ -58,10 +55,8 @@ def classification(key: str) -> ItemClassification:
         return ItemClassification.progression
     if category == "gadget":
         return ItemClassification.progression if key in GATING_GADGETS else ItemClassification.useful
-    if category in ("weapon", "omega"):
-        return ItemClassification.filler if key in DUD_ITEMS else ItemClassification.useful
-    if category == "progressive_weapon":
-        return ItemClassification.useful       # create_items makes the copies level checks need progression
+    if category in ("weapon", "omega", "progressive_weapon"):
+        return ItemClassification.useful       # level checks can promote weapons and progressive copies
     return ItemClassification.filler
 
 

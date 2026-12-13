@@ -41,10 +41,11 @@ from NetUtils import ClientStatus, NetworkItem
 
 from .bridge import DEFAULT_PIPE, BridgeError, LuaError, RivetBridge, parse_status
 from .companion import Companion, CompanionError
-from .items import GAME_NAME, ITEM_ID_TO_KEY
+from .items import GAME_NAME, ITEMS, ITEM_ID_TO_KEY
 from .locations import LOCATION_ID_TO_KEY, LOCATION_KEY_TO_ID, LOCATIONS
 from .hero_health import parse_answer, zero_health
-from .vendor_text import ProcessMemory, VendorText, reward_text
+from .repairs import Repairs
+from .vendor_text import ProcessMemory, VendorText, lock_labels, reward_text
 
 PROTOCOL = "4"
 MULTIPLIERS = ("bolt_multiplier", "raritanium_multiplier", "weapon_xp_multiplier", "hero_xp_multiplier")
@@ -124,6 +125,10 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
             logger.info(f"Shop checks: {status.get('shop', '0')} of Ms. Zurkon's weapons checked"
                         + (f" ({owned} this session because you had them already)" if owned != "0" else "")
                         + f"; the game knows what {status.get('shop_info', '0')} of them send")
+            logger.info("Shop helper %s, %s pending, %s removals dispatched",
+                        status.get("shop_helper", "missing"), status.get("shop_pending", "0"), status.get("shop_sent", "0"))
+            if status.get("shop_error"):
+                logger.warning("Last shop problem was %s", status["shop_error"])
             text = self.ctx.vendor_text
             logger.info("Her weapon descriptions: " + ("off (/shop_text on)" if self.ctx.vendor_text_off else
                         f"{len(text.mine)} say what they send" + (f" ({text.problem})" if text.problem else "")))
@@ -178,6 +183,14 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
         logger.info("Asking the game for a report.")
         return True
 
+    def _cmd_audit(self) -> bool:
+        """Compare your local planets, gadgets and base weapons with this slot's AP receipts."""
+        return self.ctx.repairs.queue(self.ctx, "audit")
+
+    def _cmd_repair(self, action: str = "", *item: str) -> bool:
+        """Preview local match/add/remove <item>, then apply or cancel. Use list for names."""
+        return self.ctx.repairs.queue(self.ctx, action, *item)
+
     def _cmd_shop(self) -> bool:
         """List what buying each of Ms. Zurkon's weapons still for sale sends (with shop_checks)."""
         if not self.ctx.slot_data.get("shop_checks"):
@@ -223,6 +236,8 @@ class RiftApartContext(CommonContext):
         self.checked_total = -1
         self.goal_sent = False
         self.hud_messages: list[str] = []
+        self.message_seed: str | None = None
+        self.announced_sends: set[tuple[int, int]] = set()
         self.want_unsaved = False
         self.restoring_since: float | None = None
         self.options_sent = False         # the slot's options reached the game's bridge (ap_set_seed)
@@ -238,6 +253,10 @@ class RiftApartContext(CommonContext):
         self.want_scout = False               # shop_checks: ask the server what Ms. Zurkon's weapons send
         self.shop_lines: list[list[str]] = [] # [location key, what buying it sends, its planet], for ap_shop_info
         self.shop_info_sent = False
+        self.shop_problem = ""
+        self.displayed_shop_checks: set[str] = set()
+        self.locked_rows: set[str] = set()
+        self.shop_run: str | None = None
         self.shop_opens: int | None = None    # her shop's open count last seen (None: not looked at yet)
         self.want_shop_list = False
         self.shop_rewards: dict[str, str] = {}     # location key -> her weapon's description ("Reward: ...")
@@ -249,6 +268,7 @@ class RiftApartContext(CommonContext):
         self.companion = Companion(lambda expression: self.bridge.lua("return " + expression), log=logger.info)
         self.companion_on = True              # /companion: this client saves RatchetRA's progress
         self.companion_next = 0.0
+        self.repairs = Repairs(logger.info)
 
     # ------------------------------------------------------------------ server
     async def server_auth(self, password_requested: bool = False) -> None:
@@ -259,6 +279,11 @@ class RiftApartContext(CommonContext):
 
     def on_package(self, cmd: str, args: dict) -> None:
         if cmd == "Connected":
+            self.repairs.reset()
+            if self.message_seed != self.seed_text:
+                self.hud_messages.clear()
+                self.announced_sends.clear()
+                self.message_seed = self.seed_text
             self.slot_data = args.get("slot_data") or {}
             self.options_sent = False
             self.sent_keys.clear()
@@ -270,6 +295,11 @@ class RiftApartContext(CommonContext):
             self.shop_lines = []
             self.shop_rewards = {}
             self.shop_info_sent = False
+            self.shop_problem = ""
+            self.displayed_shop_checks.clear()
+            self.locked_rows.clear()
+            self.shop_run = None
+            self.vendor_text_next = 0.0
             if self.slot_data.get("ratchetra_kit") and self.game_status.get("kit") and \
                     self.slot_data["ratchetra_kit"] != self.game_status["kit"]:
                 logger.warning(f"This slot was made for RatchetRA kit {self.slot_data['ratchetra_kit']}, the game "
@@ -306,12 +336,17 @@ class RiftApartContext(CommonContext):
     def queue_item_message(self, args: dict) -> None:
         item = NetworkItem(*args["item"])
         receiver = args.get("receiving")
-        if item.player == self.slot and receiver != self.slot:
+        if item.player == self.slot and receiver is not None and receiver != self.slot:
+            identity = (item.location, receiver)
+            if item.location > 0 and identity in self.announced_sends:
+                return
             try:
                 name = self.item_names.lookup_in_slot(item.item, receiver)
             except KeyError:
                 name = "an item"
-            self.hud_messages.append(f"Sent {name} to {self.player_names.get(receiver, receiver)}")
+            if item.location > 0:
+                self.announced_sends.add(identity)
+            self.hud_messages.append(f"Sent {name} to {self.player_names.get(receiver, f'Player {receiver}')}")
 
     def make_gui(self):
         ui = super().make_gui()
@@ -319,7 +354,10 @@ class RiftApartContext(CommonContext):
         return ui
 
     async def disconnect(self, allow_autoreconnect: bool = False) -> None:
+        self.repairs.reset()
         self.slot_data = {}
+        if not self.vendor_text_busy:
+            self.vendor_text.restore()
         await super().disconnect(allow_autoreconnect)
 
     # ------------------------------------------------------------------ game
@@ -362,6 +400,8 @@ class RiftApartContext(CommonContext):
         await self.playtest_requests(status)
 
         state = status.get("state", "")
+        if state != "ready" or status.get("seed") != self.seed_text:
+            self.repairs.reset()
         if self.companion_on and (state == "restoring" or (state == "ready" and time.monotonic() >= self.companion_next)):
             self.companion_next = time.monotonic() + COMPANION_SECONDS
             await self.run_companion()
@@ -407,6 +447,7 @@ class RiftApartContext(CommonContext):
         self.tell_shuffle(status.get("shuffle", ""))
         await self.send_checks(int(status.get("checked", "0")))
         await self.give_items(int(status.get("received", "0")))
+        await self.repairs.tick(self, status)
         await self.check_goal(status)
         await self.death_link(status)
         await self.shop(status)
@@ -533,8 +574,15 @@ class RiftApartContext(CommonContext):
                 if key is None:
                     logger.error(f"Item {item.item} is not a Rift Apart item; skipping it.")
                     key = "unknown"
-                sender = "" if item.player in (0, self.slot) else self.player_names.get(item.player, "")
-                batch.append([key, sender])
+                if item.location == -2 and item.player == 0:
+                    sender = ""  # starting inventory
+                elif item.player == self.slot:
+                    sender = "your own world"
+                elif item.player == 0:
+                    sender = "Archipelago"
+                else:
+                    sender = str(self.player_names.get(item.player, f"Player {item.player}"))
+                batch.append([key, sender, ITEMS[key].name if key in ITEMS else ""])
             answer = await self.game_call("ap_receive", given + 1, batch)
             if answer == "wait" or not answer.isdigit() or int(answer) <= given:
                 return
@@ -614,6 +662,27 @@ class RiftApartContext(CommonContext):
         """Shop checks: find out what buying each of Ms. Zurkon's weapons sends, and tell the game."""
         if not self.slot_data.get("shop_checks"):
             return
+        problem = status.get("shop_error") or status.get("lock_error", "")
+        if status.get("shop_helper") != "ready":
+            problem = "Install the matching AP shop helper and bridge. Purchases may keep the vanilla weapon."
+        if problem and problem != self.shop_problem:
+            logger.warning("Ms. Zurkon: %s", problem)
+        self.shop_problem = problem
+        locks = set(filter(None, status.get("shop_locked", "").split(",")))
+        if self.locked_rows != locks:
+            self.locked_rows = locks
+            self.vendor_text_next = 0.0
+        checked = {key for key in self.sent_keys if key.startswith("vendor:")}
+        # A second client or earlier session may already have sent these checks.
+        restored = sorted(key for key in self.shop_rewards if LOCATION_KEY_TO_ID[key] in self.checked_locations)
+        checked.update(restored)
+        if status.get("run") != self.shop_run:
+            self.shop_run = status.get("run")
+            self.shop_info_sent = False
+        if checked != self.displayed_shop_checks:
+            self.displayed_shop_checks = checked
+            self.shop_info_sent = False
+            self.vendor_text_next = 0.0
         if self.want_scout:
             self.want_scout = False
             ids = [LOCATION_KEY_TO_ID[key] for key in LOCATIONS if key.startswith("vendor:")]
@@ -621,8 +690,10 @@ class RiftApartContext(CommonContext):
             if ids:
                 await self.send_msgs([{"cmd": "LocationScouts", "locations": ids, "create_as_hint": 0}])
         # again when the game lost it (its scripts were loaded again)
-        if self.shop_lines and (not self.shop_info_sent or status.get("shop_info") == "0"):
-            await self.game_call("ap_shop_info", self.shop_lines)
+        remaining = [line for line in self.shop_lines if line[0] not in checked]
+        if self.shop_lines and (not self.shop_info_sent or (remaining and status.get("shop_info") == "0")):
+            await self.game_call("ap_shop_info", remaining, restored)
+            self.sent_keys.update(restored)
             self.shop_info_sent = True
         # her shop opened (the HUD cannot show anything over it): the list goes to this window
         opens = int(status.get("shop_opens", "0"))
@@ -645,13 +716,16 @@ class RiftApartContext(CommonContext):
             return
         self.vendor_text_busy = True
         try:
-            written = await asyncio.to_thread(self.vendor_text.apply, dict(self.shop_rewards))
+            labels = {key: "Done - already checked" if key in self.displayed_shop_checks else reward
+                      for key, reward in self.shop_rewards.items()}
+            labels.update(lock_labels(self.locked_rows, self.displayed_shop_checks))
+            written = await asyncio.to_thread(self.vendor_text.apply, labels)
         finally:
             self.vendor_text_busy = False
         problem = self.vendor_text.problem
         self.vendor_text_next = time.monotonic() + (self.VENDOR_TEXT_RETRY if problem else self.VENDOR_TEXT_EVERY)
         if written:
-            logger.info(f"Ms. Zurkon's descriptions now say what {written} of her weapons send.")
+            logger.info("Updated %d shop labels and descriptions.", written)
 
     async def show_shop_list(self) -> None:
         if not self.shop_lines:
@@ -668,7 +742,9 @@ class RiftApartContext(CommonContext):
 
     async def show_messages(self) -> None:
         for _ in range(min(MESSAGES_PER_POLL, len(self.hud_messages))):
-            await self.game_call("ap_say", self.hud_messages.pop(0))
+            if await self.game_call("ap_say", self.hud_messages[0]) != "ok":
+                break
+            self.hud_messages.pop(0)
 
 
 async def game_loop(ctx: RiftApartContext) -> None:
@@ -676,6 +752,7 @@ async def game_loop(ctx: RiftApartContext) -> None:
         try:
             await ctx.tick()
         except BridgeError as error:
+            ctx.repairs.reset()
             if ctx.game_status:
                 logger.info("Lost the game connection.")
                 ctx.game_status = {}
@@ -701,6 +778,8 @@ def launch(*args: str) -> None:
         await ctx.exit_event.wait()
         ctx.server_address = None
         await game_task
+        ctx.vendor_text.restore()
+        ctx.vendor_text.close()
         await ctx.shutdown()
 
     import colorama

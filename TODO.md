@@ -84,7 +84,25 @@ The first playtest found the game still giving its own items: the story's gadget
 with `shop_checks` Ms. Zurkon's weapons as bought. RatchetRA gives randomized items but never takes the game's own
 copies away (its logic counts only the items it gave), so the player owns both.
 
-## Taking an item back: found in the exe, not built
+## Shop weapons in 0.4.4
+
+The AP helper now handles the 16 vendor locations and the one-bolt Burst Pistol. The normal grant path stays
+separate. A purchase requests removal only when the slot has no entitlement to that weapon. See
+`native/ap_shop.h`, `tests/test_shop_returns.py` and the C tests in `PLAYTEST.md`. The helper acknowledges
+dispatch. A live Epic test confirmed the Enforcer left the inventory, its repeat purchase was refunded and
+the later AP delivery was accepted. Check the remaining weapons and save persistence during playtests.
+
+Checked locations disappear from `/shop`. On Epic, changing only the Omega flag or objective hashes left the
+rows visible. Keeping the show conditions intact and updating the two unlock strings and their hashes together
+produced a padlock. Verify the lock after a planet transition, save reload and in Challenge Mode.
+
+## Manual recovery in 0.4.5
+
+The [repair commands](worlds/rac_rift_apart/docs/setup_en.md#local-save-repairs) can correct one local
+item at a time. They leave the server history intact. The [run checklist](RUN_CHECKLIST.md) tracks live
+verification and the separate work of preventing unwanted story pickups automatically.
+
+## Inventory actions on 3.630.1.0
 
 The game has a script action `RemoveFromInventoryAction`, the mirror of the `AddToInventoryAction` RatchetRA's helper
 DLL imitates. Found through RTTI on 3.630.1.0 (Epic RVAs; Steam = Epic + 0x29050 for data, per `epic/README.md`):
@@ -112,16 +130,13 @@ the remove one (put back right after), and the hero's inventories read before an
 - **Not checked yet:** a weapon given back after a remove comes back as a new entry (`WeaponType` 1004, then 1005):
   its XP and level are probably reset. Test on a weapon whose level is known before using removal on weapons.
 
-The helper needs a remove kind (its own message global and handler check) instead of the swap; the swap was only for
-the test.
-
-Still to decide or test before building it:
+The helper uses a separate message and verifies the removal handler. The following questions remain.
 
 - **Which items.** A story gadget is often needed inside the very mission that gives it (Glitch's first hack), so
   taking it back can block that mission. Each item needs a rule: take back at once, take back when its mission ends,
   or never. Coordinates and Phantom Dash-type abilities stay.
 - **Telling the game's copy from Archipelago's.** `GadgetItemAddedEvent` / `WeaponAddedEvent` for an item the slot
   hasn't received, with no RatchetRA delivery of it in flight.
-- **Weapons from Ms. Zurkon** (`shop_checks`): take the weapon back after the purchase, so buying is only a check.
+- **Weapons from Ms. Zurkon** (`shop_checks`) need live tests on Steam and with AP rewards from a real server.
 - **In the game:** that the message removes the item from the menus and the weapon wheel and keeps it out of the save,
   and what happens to a weapon's XP and upgrades.

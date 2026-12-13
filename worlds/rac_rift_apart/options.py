@@ -47,9 +47,9 @@ class Collectibles(DefaultOnToggle):
 
 
 class ShopChecks(Toggle):
-    """Buying each of Ms. Zurkon's 16 weapons the first time sends a check. She sells her own weapons, as in the
-    normal game, and the weapon you buy is yours; it stays in the item pool too, so whichever comes first gives it
-    (with progressive_weapons, buying gives the weapon, and its Progressive items still raise its level cap).
+    """Each of Ms. Zurkon's 16 weapon purchases sends a check. With the AP shop helper installed, buying a check
+    spends bolts and the helper takes back the shop copy. Archipelago decides which item goes to which player.
+    If you receive the weapon first, its check is sent automatically because the game marks it owned.
     How dear a weapon may be and still hold an item someone needs is up to shop_progression_max_price. Each time her
     shop opens, the client lists what buying each weapon still for sale sends (and /shop does any time)."""
     display_name = "Shop Checks"
@@ -80,7 +80,7 @@ class RaritaniumChecks(NamedRange):
 
 
 class StartingWeapons(Range):
-    """Random weapons you start with, besides the Burst Pistol the prologue gives you."""
+    """Number of random weapons to start with. The Burst Pistol is eligible like every other weapon."""
     display_name = "Starting Weapons"
     range_start = 0
     range_end = 4

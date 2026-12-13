@@ -88,6 +88,26 @@ def test_reward_text() -> None:
     assert vt.reward_text("Gold Bolt", None) == "Reward: Gold Bolt (yours)"
 
 
+def test_only_checked_locked_rows_are_marked_and_names_are_restored():
+    assert all(vt.tag_id(tag) == key for tag, key in vt.DESCRIPTION_TAGS.values())
+    row, card, pistol = 465817231, 1686929121, 1983639102
+    originals = {row: "SHATTERBOMB", card: "Coming soon, a powerful new weapon", pistol: "BURST PISTOL"}
+    base = 0x5000_0123
+    mem = FakeMemory({base: bytearray(text_table({**GAME_TEXT, **originals, 1412041601: "Coming soon description"}) + b"\0"*64)})
+    text = vt.VendorText(lambda: mem)
+    assert not vt.lock_labels({"shatterbomb"}, set())
+    labels = vt.lock_labels({"shatterbomb", "burst_pistol"}, {"vendor:shatterbomb"})
+    assert text.apply(labels) == 4
+    assert mem.text(base, row) == "AP SENT"
+    assert mem.text(base, card) == "AP SENT - Shatterbomb"
+    assert mem.text(base, pistol) == "NO AP CHECK"
+    text.apply(vt.lock_labels({"burst_pistol"}, {"vendor:shatterbomb"}))
+    assert mem.text(base, row) == originals[row]
+    assert mem.text(base, card) == originals[card]
+    assert text.restore() == 2
+    assert mem.text(base, pistol) == originals[pistol]
+
+
 def test_fit_cuts_at_a_character() -> None:
     assert vt.fit("abc", 10) == b"abc\0"
     assert vt.fit("abcdef", 4) == b"abc\0"

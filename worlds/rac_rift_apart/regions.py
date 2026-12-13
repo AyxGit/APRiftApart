@@ -32,7 +32,7 @@ from BaseClasses import CollectionState, ItemClassification, LocationProgressTyp
 from worlds.generic.Rules import add_item_rule, add_rule
 
 from . import data
-from .items import DUD_ITEMS, ITEMS, PROGRESSIVE_OF, RiftApartItem, copies_for_level, progressive
+from .items import ITEMS, PROGRESSIVE_OF, RiftApartItem, copies_for_level, progressive
 
 PROGRESSIVE_NAMES = frozenset(ITEMS[key].name for key in PROGRESSIVE_OF.values())
 from .locations import (ABILITY_GRANTERS, LEVEL_KINDS, LOCATIONS, STARTING_ABILITIES, RiftApartLocation, excluded,
@@ -73,13 +73,6 @@ def requirement_names(requires) -> tuple[list[str], list[str]]:
         else:
             names.append(ITEMS[req].name)
     return names, events
-
-
-def weapon_holders(weapon: str | None) -> list[str]:
-    """The item that puts a weapon in your hands. Empty: you always have it (the prologue's Burst Pistol)."""
-    if weapon is None or weapon in DUD_ITEMS:
-        return []
-    return [ITEMS[weapon].name]
 
 
 def visit_rule(world: RiftApartWorld, seg: dict) -> Rule:
@@ -131,9 +124,8 @@ def create_regions(world: RiftApartWorld) -> None:
             add_rule(location, lambda state, name=name, weapon=info.weapon, level=info.level:
                      state.has(name, player, copies_for_level(world, weapon, level)))
         elif info.kind in LEVEL_KINDS:
-            holders = weapon_holders(info.weapon)
-            if holders:
-                add_rule(location, lambda state, holders=holders: state.has_any(holders, player))
+            if info.weapon:
+                add_rule(location, lambda state, name=ITEMS[info.weapon].name: state.has(name, player))
         else:
             names, events = requirement_names(info.requires)
             if info.segment is None:

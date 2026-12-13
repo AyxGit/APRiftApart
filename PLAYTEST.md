@@ -1,8 +1,7 @@
 # Playtest checklist
 
-APRiftApart has not been played in the game yet. This checklist covers everything the automated tests cannot reach,
-in about an hour of play. You don't need a multiworld: a single slot on a local server is enough, and the server's
-`/send` command stands in for the other players.
+See the [December 12 run checklist](RUN_CHECKLIST.md) for confirmed results and open issues.
+Use a local server for the steps below. The server's `/send` command can stand in for other players for item tests.
 
 Every step says what to do and what should happen. Note what actually happened, even when it matches. A "no" is just
 as useful as a "yes".
@@ -50,6 +49,15 @@ window).
 | A10 | Type `/report` in the client | A report is printed and saved to Archipelago's `logs` folder | |
 | A11 | Quit the game, **copy `rivet.log`**, start it again and continue | Nothing is given twice, the checks are still checked, the caps still hold, and `/game` says the multipliers are set again | |
 
+### Burst Pistol after the parade skip
+
+Generate a fresh slot with `starting_weapons: 0`, `progressive_weapons: manual_leveling`, and
+`weapon_level_checks: up_to_level_5`. Check the starting inventory for zero Progressive Burst Pistols.
+Once in Nefarious City, check the wheel before buying anything. If the first story check already awarded a copy,
+use a seed where that check awards something else. Send one Progressive Burst Pistol from the server and verify it
+appears at level 1. Reconnect and check that the copy count stays at one. Send a second copy and verify the cap
+rises to level 2. Repeat with progressive weapons off and send one ordinary Burst Pistol.
+
 ## Session B: weapon XP items
 
 Session B needs its own seed. Change the YAML to:
@@ -72,6 +80,24 @@ is untouched.
 
 ## Session C: shop checks and DeathLink
 
+### Epic shop results on 2026-12-13
+
+Tested game 3.630.1.0 with bridge 0.4.4, RatchetRA 10.0.39 and the Epic AP shop helper.
+The local test used an unsaved seed with shop checks enabled. The bridge simulated server deliveries.
+
+| Action | Observed |
+|---|---|
+| Buy the Enforcer with 2,610 bolts and no AP weapons | One `vendor:enforcer` check and one removal request. The player confirmed the weapon was absent. |
+| Reopen and buy the Enforcer again | The native row was still buyable. A second removal dispatched and no new check appeared. The helper refunded 1,250 and the player confirmed 1,360 spendable bolts after reopening. |
+| Send the Enforcer through `ap_receive` and replay the same receipt | The game confirmed weapon type 1006. The replay left the receipt index at 2, with one vendor check and two removals. |
+| Buy the one-bolt Burst Pistol after that delivery | The helper removed the pistol and refunded one bolt. The player could equip the Enforcer and had no pistol. The vendor check count stayed at one. |
+| Enable purchase locks and reopen the vendor | The Burst Pistol row showed NO AP CHECK and a padlock. Mr. Fungi returned to the normal price after the temporary unlock test. |
+| Buy Shatterbomb with automatic locks running | One `vendor:shatterbomb` check. The helper dispatched the removal and the bridge locked the row about 0.1 seconds later. The player confirmed AP SENT with a padlock on reopening. The Enforcer and Mr. Fungi kept their original requirements. |
+
+Still to verify with a server and saved progress are reconnects, reloads and rewards assigned to another player.
+
+### Multiworld checklist
+
 Session C needs its own seed, and DeathLink needs a second player on DeathLink (a second slot of any game, with its
 own client) or the server's admin tools. Change the YAML to:
 
@@ -83,10 +109,13 @@ own client) or the server's admin tools. Change the YAML to:
 
 | # | Do | Should happen | Note |
 |---|---|---|---|
-| C1 | Open Ms. Zurkon's shop in the prologue | Her weapon slots are open (Enforcer, Shatterbomb), not closed | |
+| C1 | Check `/report` and open Ms. Zurkon's shop after the parade skip | Shop helper ready, Enforcer and Shatterbomb for sale if unowned | |
 | C2 | Select each weapon in her shop | Its description reads `Reward: <item> → <player>` (or `(yours)`). The client's window also lists them each time her shop opens; `/shop` lists them too | |
-| C3 | Buy the Enforcer | You get the Enforcer, `Archipelago: Ms. Zurkon's Enforcer`, and the client sends a check | |
+| C3 | Buy the Enforcer on a seed where the reward is something else. Close the shop and check the wheel, inventory and `/report` | Pay 1,250, see one check, one removal dispatched, no Enforcer and no pending request. The assigned recipient gets the AP reward | |
+| C3a | Reopen the shop and compare with `/shop` | Absent from `/shop`. The Enforcer row has a padlock and AP SENT. A repeat purchase, if allowed, costs zero net bolts after the refund and sends no check | |
 | C3b | Receive one of her weapons you haven't bought (its item, or a first Progressive copy) | Her shop shows it with a tick, and the client has already sent its check (`/game` counts it) | |
+| C3c | Receive an Enforcer after C3. Check the wheel and reload with saved AP progress | One real Enforcer remains, no extra check and no additional removal | |
+| C3d | With no Burst Pistol, look at the one-bolt pistol if offered | Locked with NO AP CHECK. An accepted purchase gives no check and refunds the bolt. The weapon unlocks when AP delivers it | |
 | C4 | Die (fall off a ledge) | The client says `DeathLink: Sending death to your friends...` once | |
 | C5 | Kill the other DeathLink player | Ratchet dies (after respawning, if he had just died), `DeathLink: <name> died` shows, and the client says `Ratchet's HP is set to 0`. It does **not** send that death back | |
 | C6 | `/report` | The `shop checks and DeathLink` section lists the purchase, your deaths and the DeathLink kill | |

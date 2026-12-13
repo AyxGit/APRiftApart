@@ -1,113 +1,136 @@
 # APRiftApart
 
-An [Archipelago](https://archipelago.gg) multiworld integration for **Ratchet & Clank: Rift Apart** (PC), built on
-top of [RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA), the single-player Rift Apart randomizer by
-MegaRay.
+Play **Ratchet & Clank: Rift Apart** on PC in an [Archipelago](https://archipelago.gg) multiworld.
+Find planet coordinates, buy checks at Ms. Zurkon's shop and send items across games. APRiftApart builds on
+[MegaRay's RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA).
 
-> **Status: early, untested in the game.** The Archipelago world generates and passes Archipelago's tests, and the
-> game-side bridge runs against RatchetRA's real Lua scripts in a test harness, but nobody has played a multiworld
-> with it yet. Expect rough edges, and please report what you find. Have the game? The
-> **[playtest checklist](PLAYTEST.md)** covers what needs checking in about an hour.
+> **0.4.5 is a playtest build.** Epic testing confirmed that shop purchases can send a check without
+> keeping the weapon, that a later AP delivery equips it, and that checked rows can lock. The new HUD
+> messages and recovery commands have automated coverage. They still need a live multiworld test.
 >
-> **Epic Games Store version:** supported with a rebuilt RatchetRA helper DLL, checked in the game. See
-> **[epic/](epic/README.md)**.
-
-## How it works
-
-RatchetRA already does the hard parts of a Rift Apart randomizer: it runs inside the game through
-[rivet_hook](https://github.com/neptuwunium/rivet_hook), detects Gold Bolts, story missions, side activities and armor
-pods, and can give weapons, gadgets, armor, Bolts, Raritanium and planet Coordinates. APRiftApart adds three pieces:
-
-| Piece | Where | What it does |
-|---|---|---|
-| Archipelago world | `worlds/rac_rift_apart/` | Items, locations, options and logic for the Archipelago generator. Built from RatchetRA's own data tables (`tools/build_data.py`). |
-| Game bridge | `lua/20_ap_bridge.lua` | One more Lua script next to RatchetRA's. It puts RatchetRA into Archipelago mode: found locations are reported instead of paid out, and items come from the server. |
-| Client | `worlds/rac_rift_apart/client.py` | Connects the Archipelago server to the game through rivet_hook's named-pipe bridge. Starts from the Archipelago Launcher. |
-
-```
-Archipelago server  <-- websocket -->  Rift Apart Client  <-- \\.\pipe\rivet_hook -->  rivet_hook + RatchetRA + 20_ap_bridge.lua
-```
-
-RatchetRA keeps running its own systems (planet shuffle, Ms. Zurkon's shop, armor interception). The client does
-the job of RatchetRA's companion (saving and restoring its progress), and the bridge switches planet shuffle on. The
-bridge forces the settings Archipelago needs and empties RatchetRA's starting inventory, so every
-item you get, including your starting items, comes from the Archipelago server.
-
-## What is randomized
-
-- **Locations (99, up to 250 with level and shop checks):** 25 Gold Bolts, story missions on every planet, 6 side
-  activities (Zurkie's Battleplex cups, Trudi on Sargasso, the Chef on Blizar Prime, the Map-O-Matic on Ardolis), 27
-  armor pods, 10 Spybots and 12 Lorbs. Optionally, weapon level-ups (levels 2-5 of every weapon), hero level-ups
-  (2-20) and buying each of Ms. Zurkon's 16 weapons.
-- **Items:** 10 planet Coordinates, weapons (20, or 29 with ARSENAL_RESTORED), 20 Omega upgrades, gadgets (Box
-  Breaker, Glitch, Omniglove), 21 armor pieces, and Bolts and Raritanium as filler, with weapon XP as an option.
-- **Progressive weapons (option):** as in the Ratchet & Clank 3 world, each weapon becomes a stack of Progressive
-  items. The first gives the weapon, each further one lets it reach one more level, and the last gives its Omega
-  upgrade. A capped weapon is locked at the start of its level: XP it earns there is lost.
-- **Multipliers (option):** Bolts, Raritanium, weapon XP and hero XP, through the game's own economy settings (the
-  ones Challenge Mode raises), outside Challenge Mode too.
-- **Shop checks (option):** Ms. Zurkon sells her own weapons, and the first purchase of each is a check. Her weapon
-  descriptions say what buying each one sends ("Reward: Hookshot → Alice"; the client writes the game's loaded text in
-  memory, on Windows), and the client lists it too. How dear a weapon may be and still hold progression is an option.
-- **Raritanium checks (option):** every 25 Raritanium you collect sends a check, up to a total you choose (at most
-  40 checks). You keep the Raritanium; Archipelago's own Raritanium items don't count.
-- **DeathLink (option):** your deaths are sent, and a death from someone else sets Ratchet's HP to 0 (the client
-  writes it in the game's memory, on Windows).
-- **Goal:** defeat Emperor Nefarious, or collect a number of Gold Bolts.
-- **Tracker:** [Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases) support, without a YAML.
-
-Planet Coordinates gate the planets, following RatchetRA's planet-shuffle (hub) model: you start with Corson V,
-Nefarious City and Scarstu Debris Field, and Nefarious City's story opens the rest of the galaxy. The full list of
-options is in the [game page](worlds/rac_rift_apart/docs/en_Ratchet%20&%20Clank%20Rift%20Apart.md).
+> [Setup guide](worlds/rac_rift_apart/docs/setup_en.md) · [Options and game rules](worlds/rac_rift_apart/docs/en_Ratchet%20&%20Clank%20Rift%20Apart.md) · [Run checklist](RUN_CHECKLIST.md) · [Playtest steps](PLAYTEST.md)
 
 ## Install and play
 
-See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
+Use a matching **apworld, bridge and store-specific helper**. If you're updating, close the game and
+Archipelago Launcher first.
 
-1. Install rivet_hook (not included).
-2. Extract `APRiftApart-<version>.zip` and run `Install-APRiftApart.bat`. The package bundles RatchetRA v0.75 (MIT),
-   its helper for Steam and our Epic build, the bridge and the apworld; the installer picks the helper for your
-   store and backs up what it replaces. Build the package with `python tools/build_package.py <RatchetRA zip>`.
-3. Generate with your YAML, and host.
-4. Open **Ratchet & Clank: Rift Apart Client** from the Archipelago Launcher, connect, then start the game and choose
-   **New Game**. RatchetRA's companion isn't needed: the client saves its progress.
+1. Install [rivet_hook 2.0.1](https://github.com/neptuwunium/rivet_hook/releases) as described in the
+   [setup guide](worlds/rac_rift_apart/docs/setup_en.md). It is a separate download.
+2. Extract a matching `APRiftApart-<version>.zip` from [Releases](https://github.com/AyxGit/APRiftApart/releases)
+   and run `Install-APRiftApart.bat`. For a development version, [build the package](#build-from-source).
+   The installer selects the Steam or Epic helper and backs up the files it replaces.
+3. Generate a room with your YAML or get the server address and slot name from the host.
+4. Open **Ratchet & Clank: Rift Apart Client** from Archipelago Launcher, connect to your slot, then launch
+   the game. Choose **New Game** for a fresh run. The client saves RatchetRA progress through its built-in
+   companion. Leave the separate companion closed.
+5. Run `/game` in the client to check your connection. Before buying a shop check, look for
+   `shop helper ready` in `/report`. For gear removal, look for `repair helper ready`.
 
-## Requirements
-
-| | Version |
+| Component | Supported version |
 |---|---|
-| Ratchet & Clank: Rift Apart | v3.630.1.0: Steam (the build RatchetRA supports), or Epic Games Store with [`epic/rando_give.dll`](epic/README.md) |
-| rivet_hook | 2.0.1 (2.0.0 also works) |
-| RatchetRA | v0.75 full release (kit 10.0.39) |
+| Rift Apart for Windows | 3.630.1.0 on Steam or Epic Games Store |
+| rivet_hook | 2.0.1 or 2.0.0 |
+| RatchetRA | v0.75 full release, kit 10.0.39, included in the package |
 | Archipelago | 0.6.8 or newer |
+
+## Planet shuffle and the first weapon
+
+Planet shuffle is on for Archipelago seeds. There are **10 destinations and 14 story visits**.
+The parade can end after the wrench. Corson V, Nefarious City and Scarstu Debris Field have starting
+coordinates. Complete Nefarious City's opening story to reach the hub. **Sargasso needs its own coordinates**
+unless your slot starts with them. Viceron also needs Phantom Dash from Nefarious City and Hurlshot from Torren IV.
+
+The **Burst Pistol** is in the weapon pool. With `starting_weapons: 0` you can start with just the wrench.
+The first Progressive copy grants the weapon. Weapon level checks begin at level 2. An enabled XP cap holds
+a weapon at the start of its allowed level once RatchetRA can read its records.
+
+## Shop checks and item messages
+
+With `shop_checks` on, the first purchase of each of 16 weapons spends bolts and checks that location.
+The helper removes the shop copy. Archipelago decides what the purchase sends and who receives it.
+If the AP weapon arrives before you buy it, the bridge checks the otherwise unavailable shop location.
+
+| In the game | Meaning |
+|---|---|
+| **AP SENT** with a padlock | The purchase is recorded. Reopen the shop to refresh the row. |
+| **NO AP CHECK** with a padlock | The one-bolt Burst Pistol has no shop location. Wait for the pistol from AP. |
+| **Sent [item] to [player]** | A check in your world sent an item to another player. |
+| **Received [item] from [player]** | Your client accepted an AP delivery. Your own items say **from your own world**. |
+
+Item messages wait until you close the shop. The Omega inventory scan stays in the log. A queued payout
+can take longer than the notification. Check the balance after reopening and use `/report` to see pending
+currency before trying to replace missing bolts.
+
+Use `/shop` for the remaining purchases and `/shop_text off` to disable the Windows reward labels.
+With shop checks off, the weapon shop stays closed. Ammo and armor remain available.
+
+## Local save recovery
+
+Run these commands in the **Rift Apart client**, connected to the correct slot. Close the shop and stand in a
+safe area. Start with `/audit` and compare the result with your inventory and ship menu. The audit uses
+RatchetRA's saved flags and observed items, so it can miss changes in the native save.
+
+| Command | What it does |
+|---|---|
+| `/audit` | Compare your local coordinates, gadgets and base weapons with the slot's AP receipts. |
+| `/repair list` | List supported items and actions. |
+| `/repair match Glitch` | Preview restoring a missing AP item or removing an extra one. |
+| `/repair add Sargasso` | Preview granting a destination locally to get past a softlock. |
+| `/repair remove Burst Pistol` | Preview removing an unexpected weapon. |
+| `/repair apply` | Back up and apply the last preview within 90 seconds. |
+| `/repair cancel` | Discard the preview. |
+
+Only one item changes per repair. The tools cover the 10 coordinate sets, five gadgets and 20 base
+weapons. They protect starting coordinates, your current planet and Omega-equipped weapons. Manual
+grants without an AP receipt skip automatic vendor and weapon-level checks. Repairs leave server checks,
+other players' items and your receipt history intact. Playing through new locations still sends checks.
+
+**Check the result in game.** A dispatch confirms a request reached the helper. Reopen the menu to verify
+the actual inventory. Removing a weapon can cost XP or upgrades, and removing a gadget during a required
+mission can strand you. Changing coordinates cannot rewind story progress. Read the
+[backup and recovery instructions](worlds/rac_rift_apart/docs/setup_en.md#local-save-repairs) before your run.
+
+## What is randomized
+
+- **Locations** include 25 Gold Bolts, 19 story missions, six side activities, 27 armor pods, 10 Spybots and
+  12 Lorbs. Options add shop purchases, weapon levels 2–5, hero levels 2–20 and up to 40 Raritanium checks.
+- **Items** include coordinates, 20 weapons (29 with ARSENAL_RESTORED), Omega upgrades, Box Breaker,
+  Glitch, Omniglove and 21 armor pieces. Hoverboots and Map-O-Matic start in the slot. Filler includes
+  Bolts and Raritanium, with weapon XP as an option.
+- **Progressive weapons** unlock additional levels as more copies arrive. The final copy can grant Omega
+  when enabled. Small pools may combine steps. Multipliers adjust Bolts, Raritanium, weapon XP and hero XP.
+- **DeathLink** shares deaths with other players who enable it. The Windows client applies a remote death
+  by setting the active hero's current HP to zero.
+- **Goals** are defeating Emperor Nefarious or collecting a chosen number of Gold Bolts.
+  [Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases) support is included.
 
 ## Known limits
 
-- **Not yet played in the game.** See [Testing](#testing) for what has and has not been checked.
-- Spybots and Lorbs: RatchetRA has not confirmed their pickup events in the game yet, so these locations only ever
-  hold filler, and the option can turn them off.
-- Two Gold Bolts need the speetle or the dragon mount, which RatchetRA does not model; they only hold
-  non-progression items.
-- Without `shop_checks`, Ms. Zurkon's weapon shop is closed (RatchetRA's `shop_weapons = 0`), because its stock
-  would bypass the item pool.
-- 0.4.0's shop checks and DeathLink use purchase, shop and death events that have been watched in the game, but no
-  seed has used them yet. DeathLink's kill was tried by hand in the game: a deadly `DamageRequest` event is ignored
-  (the game's damage doesn't go through events), but setting the current HP in his `HeroHealth` component to 0
-  killed Ratchet within two seconds, and he came back at full HP. Not yet during a seed. Her
-  descriptions were rewritten by the client's own code in a running game (all 16; "Reward: Gold Bolt (yours)" and a
-  long reward that wraps to a second line showed on her card, arrow included); not yet during a seed. A weapon you
-  own shows its old description, which doesn't matter: its check has been sent. The HUD can't help in her shop: the game holds HUD messages back while it is open.
-- The level-up events the level checks use have been watched in the game (Epic version): they name the weapon in a
-  way the bridge matches, and count levels from 0 where the game's screens count from 1, which the bridge allows for.
-  No seed has been played with them yet. The rest of the 0.2.0 options (progressive weapon caps, multipliers) and
-  0.3.0's weapon XP items use a config and weapon XP that nobody has driven through rivet_hook yet. The level cap
-  holds a weapon's XP back through RatchetRA's weapon records: whether the level shown drops back at once is not
-  known. rivet_hook cannot reach the game's own XP table
-  (`WeaponConfig.LevelList` is an array of structs), so the cap cannot be set there.
-- The client saves RatchetRA's progress only while it runs and has found the game's folder (Windows). `/unsaved`
-  starts without saving.
-- One game version only, 3.630.1.0. RatchetRA's helper DLL is pinned to the exact exe: RatchetRA's DLL to the Steam
-  one, `epic/rando_give.dll` to the Epic one. After a game update, `tools/rg_port.py` can find where the code moved.
+- Story missions can still give their vanilla gadgets. Automatic removal needs per-mission testing, especially
+  for Glitch. Use the [run checklist](RUN_CHECKLIST.md) for evidence and pending tests.
+- The Epic shop test used a local seed. Test the new helper on both stores and verify persistence after travel,
+  reload and reconnect. A duplicate purchase may trigger a refund at the base price if another copy is detected.
+- The earlier multiworld log confirmed Hero Level 2 and ordinary DeathLink traffic. Weapon caps in combat,
+  deaths during hacking, out-of-order travel and self-found payouts still need live verification.
+- Spybots and Lorbs hold only filler until pickup events are confirmed. Two Gold Bolts that require mounts
+  can hold only non-progression items.
+- Keep the client running to save RatchetRA progress. `/unsaved` is for disposable tests.
+
+## Build from source
+
+The world generates item placements and access rules. The client connects to the AP server over WebSocket
+and talks to the game through rivet_hook's local pipe. The Lua bridge records checks, applies deliveries and
+coordinates the helper with RatchetRA.
+
+```powershell
+python tools/build_apworld.py
+python tools/build_package.py "C:\path\to\Ratchet_Rift_Apart_Randomizer_v0.75_Player_Release.zip"
+```
+
+The first command builds the apworld and bridge. The second verifies the upstream release and bundled helper
+hashes, then writes the complete installer to `dist/`. See [helper build notes](epic/README.md) to rebuild
+the Steam and Epic DLLs.
 
 ## Repository layout
 
@@ -116,13 +139,16 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 | `worlds/rac_rift_apart/` | The Archipelago world (becomes `rac_rift_apart.apworld`), its client and its docs |
 | `worlds/rac_rift_apart/test/` | Archipelago world tests (logic, pool, options) |
 | `lua/20_ap_bridge.lua` | The game-side bridge for RatchetRA |
-| `epic/` | RatchetRA's helper DLL rebuilt for the Epic Games Store exe, its source header, and how it was made |
+| `epic/`, `steam/` | Store-specific helper DLLs and the Epic port notes |
+| `worlds/rac_rift_apart/repairs.py` | Receipt audit, local repair previews and backups |
 | `tools/build_data.py` | Regenerates `data.py` from a RatchetRA checkout; IDs stay fixed in `tools/ids.json` |
 | `tools/build_apworld.py` | Packs the world into `rac_rift_apart.apworld` |
+| `native/ap_shop.h`, `tools/build_shop_helpers.py` | Shop and repair support for RatchetRA v0.75 and reproducible helper builds |
 | `tools/rg_port.py` | Checks whether RatchetRA's helper fits a `RiftApart.exe`, finds where its code moved, writes a new header |
 | `tools/helper_check.py` | Runs the helper's own exe checks on a `RiftApart.exe` without starting the game (needs LLVM) |
 | `tests/` | Runs RatchetRA's Lua scripts with the bridge in an embedded Lua 5.4 and drives them with the client; tests `rg_port.py` and `epic/` |
 | `PLAYTEST.md` | What to check in the game, step by step, and what to send back |
+| `RUN_CHECKLIST.md` | December playtest results and unfinished checks |
 | `TODO.md` | Checks still to add, and what each needs read from the game first |
 
 ## Testing
@@ -136,12 +162,15 @@ python -m pytest worlds/rac_rift_apart
 Bridge and client tests (needs `pip install lupa pytest`, a RatchetRA checkout, and an Archipelago checkout):
 
 ```powershell
-$env:RATCHETRA_DIR = "C:\path\to\RatchetRA"; $env:AP_DIR = "C:\path\to\Archipelago"; python -m pytest tests
+$env:RATCHETRA_DIR = "C:\path\to\RatchetRA"
+$env:AP_DIR = "C:\path\to\Archipelago"
+python -m pytest tests
 ```
 
-The bridge tests load RatchetRA's real scripts with a stand-in for rivet_hook's API, so they check the bridge's
-logic against RatchetRA's code: seed generation, checks, item delivery, duplicate protection, save and restore. They
-cannot check anything that needs the running game: rivet_hook's pipe, the game's events, or RatchetRA's DLL.
+The bridge tests load RatchetRA's real Lua scripts with a stand-in for rivet_hook. They cover seed generation,
+item delivery, duplicate protection, save recovery and HUD messages across seven simulated slots. The 0.4.5
+development run passed 171 project tests and 183 Archipelago world tests. Real menu behavior, events and
+inventory changes still need a running game.
 
 `tests/test_rg_port.py` needs only pytest. It runs the address checker on made-up exes laid out from the helper's
 header (one as it is, one with its code and data moved), and checks that `epic/rando_give.dll` holds the byte tables

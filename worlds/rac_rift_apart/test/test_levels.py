@@ -39,7 +39,7 @@ class TestNoLevelChecksByDefault(RiftApartTestBase):
 
 
 class TestWeaponLevels(RiftApartTestBase):
-    options = {"weapon_level_checks": "up_to_level_3"}
+    options = {"weapon_level_checks": "up_to_level_3", "starting_weapons": 0}
 
     def test_levels_up_to_the_option(self) -> None:
         names = location_names(self)
@@ -54,26 +54,20 @@ class TestWeaponLevels(RiftApartTestBase):
                 self.assertNotIn(LOCATIONS[f"weaponlevel:{key.split(':', 1)[1]}:2"].name, names)
 
     def test_level_needs_the_weapon(self) -> None:
-        # a weapon this slot does not start with (starting_weapons picks at random)
-        start = start_counts(self)
-        name = next(ITEMS[w].name for w in weapon_keys(self.world)
-                    if w != "weapon:burst_pistol" and ITEMS[w].name not in start)
-        state = CollectionState(self.multiworld)
-        level = self.multiworld.get_location(f"{name}: Level 3", self.player)
-        self.assertFalse(level.can_reach(state))
-        state.collect(self.world.create_item(name), True)
-        self.assertTrue(level.can_reach(state))
+        for weapon in weapon_keys(self.world):
+            name = ITEMS[weapon].name
+            state = CollectionState(self.multiworld)
+            level = self.multiworld.get_location(f"{name}: Level 3", self.player)
+            self.assertFalse(level.can_reach(state), name)
+            state.collect(self.world.create_item(name), True)
+            self.assertTrue(level.can_reach(state), name)
 
     def test_weapons_with_level_checks_are_progression(self) -> None:
         for item in self.multiworld.itempool:
             if item.player == self.player and item.code is not None:
                 key = next(k for k, v in data.ITEMS.items() if v["id"] == item.code)
-                if data.ITEMS[key]["category"] == "weapon" and key != "weapon:burst_pistol":
+                if data.ITEMS[key]["category"] == "weapon":
                     self.assertTrue(item.advancement, item.name)
-
-    def test_burst_pistol_levels_are_open(self) -> None:
-        state = CollectionState(self.multiworld)
-        self.assertTrue(self.multiworld.get_location("Burst Pistol: Level 3", self.player).can_reach(state))
 
     def test_levels_never_hold_progression(self) -> None:
         for loc in self.multiworld.get_locations(self.player):
@@ -116,8 +110,10 @@ class TestProgressive(RiftApartTestBase):
             self.assertEqual(pool[name] + start[name], steps(self.world, weapon), name)
             self.assertLessEqual(steps(self.world, weapon), full_steps(self.world, weapon))
 
-    def test_prologue_burst_pistol_is_the_first_copy(self) -> None:
-        self.assertEqual(start_counts(self)["Progressive Burst Pistol"], 1)
+    def test_random_weapons_are_the_only_starting_copies(self) -> None:
+        start = start_counts(self)
+        weapons = self.world.item_name_groups["Progressive Weapons"]
+        self.assertEqual(sum(start[name] for name in weapons), self.world.options.starting_weapons.value)
 
     def test_slot_data(self) -> None:
         slot = self.world.fill_slot_data()
@@ -132,7 +128,8 @@ class TestProgressive(RiftApartTestBase):
 
 class TestProgressiveLevelChecks(RiftApartTestBase):
     """The Ratchet & Clank 3 way: each level check needs that many Progressive copies of its weapon."""
-    options = {"progressive_weapons": "manual_leveling", "weapon_level_checks": "up_to_level_5"}
+    options = {"progressive_weapons": "manual_leveling", "weapon_level_checks": "up_to_level_5",
+               "starting_weapons": 0}
 
     def test_full_steps_fit(self) -> None:
         self.assertEqual(self.world.progressive_steps, MAX_LEVEL + 1)
@@ -148,12 +145,17 @@ class TestProgressiveLevelChecks(RiftApartTestBase):
             state.collect(self.world.create_item("Progressive Enforcer"), True)
             self.assertTrue(loc.can_reach(state), f"level {level} with {level} copies")
 
-    def test_burst_pistol_counts_its_prologue_copy(self) -> None:
-        state = CollectionState(self.multiworld)       # holds the starting items, the prologue's copy among them
-        self.assertEqual(state.count("Progressive Burst Pistol", self.player), 1)
-        self.assertFalse(self.multiworld.get_location("Burst Pistol: Level 2", self.player).can_reach(state))
-        state.collect(self.world.create_item("Progressive Burst Pistol"), True)
-        self.assertTrue(self.multiworld.get_location("Burst Pistol: Level 2", self.player).can_reach(state))
+    def test_burst_pistol_needs_both_copies_for_level_two(self) -> None:
+        name = "Progressive Burst Pistol"
+        self.assertEqual(start_counts(self)[name], 0)
+        self.assertEqual(pool_counts(self)[name], steps(self.world, "weapon:burst_pistol"))
+        state = CollectionState(self.multiworld)
+        level = self.multiworld.get_location("Burst Pistol: Level 2", self.player)
+        self.assertFalse(level.can_reach(state))
+        state.collect(self.world.create_item(name), True)
+        self.assertFalse(level.can_reach(state))
+        state.collect(self.world.create_item(name), True)
+        self.assertTrue(level.can_reach(state))
 
     def test_levels_hold_only_progressive_weapons_of_progression(self) -> None:
         for loc in self.multiworld.get_locations(self.player):

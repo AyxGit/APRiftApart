@@ -96,8 +96,8 @@ def test_items_are_given_once_in_order(game: Game) -> None:
     assert game.eval("#RANDO.state.currency_queue") == 1
     assert game.eval("RANDO.state.currency_queue[1].why") == "ap:3"
     assert game.eval("RANDO.state.currency_queue[1].count") == 2500
-    assert any("From Bob: Enforcer" in n for n in game.notices) or \
-        any("Enforcer" in line for line in game.logs)
+    game.frame(2)
+    assert any("Received Enforcer from Bob" in n for n in game.notices)
 
     # the client sends the whole list again after a reconnect: nothing is given twice
     assert game.call("ap_receive", 1, batch + [["omniglove", ""]]) == "4"
@@ -114,6 +114,37 @@ def test_items_wait_until_the_save_is_restored() -> None:
     fresh.call("ap_set_seed", SEED, OPTIONS)
     fresh.run_until(lambda: status(fresh)["state"] != "generating")
     assert fresh.call("ap_receive", 1, [["access:savali", ""]]) == "wait"
+
+
+def test_receipt_queue_waits_for_shop_close_and_avoids_echo(game: Game):
+    game.fire("UIWeaponVendorOpenEvent")
+    batch = [["glitch", "Bob", "Glitch"]]
+    assert game.call("ap_receive", 1, batch) == "1"
+    assert game.call("ap_receive", 1, batch) == "1"
+    assert game.call("ap_say", "Sent Moon Pearl to Ada") == "ok"
+    game.frame(250)
+    assert not any("Received Glitch from Bob" in n or "Sent Moon Pearl" in n for n in game.notices)
+    game.fire("UIWeaponVendorCloseEvent")
+    game.frame(2)
+    assert any("Received Glitch from Bob" in n for n in game.notices)
+    assert not any("Sent Moon Pearl" in n for n in game.notices)
+    game.frame(400)
+    assert sum("Received Glitch from Bob" in n for n in game.notices) == 1
+    assert sum("Sent Moon Pearl to Ada" in n for n in game.notices) == 1
+
+
+def test_omega_scan_is_quiet_but_upgrades_still_appear(game: Game):
+    game.lua.execute("""
+      AP_BRIDGE.options.omega_weapons = false
+      RANDO.say("Randomizer: Omega ready - 20 weapons found")
+      RANDO.say("Randomizer: 20 weapons found, Omega not trusted yet (see rivet.log)")
+      AP_BRIDGE.options.omega_weapons = true
+      RANDO.say("Randomizer: Omega ready - 22 weapons found")
+      RANDO.say("Omega Enforcer upgraded")
+    """)
+    assert not any("weapons found" in n for n in game.notices)
+    assert any("Omega ready - 20" in n for n in game.logs)
+    assert any("Omega Enforcer upgraded" in n for n in game.notices)
 
 
 def test_received_index_is_saved_with_ratchetras_state(game: Game) -> None:
@@ -379,11 +410,32 @@ def test_last_copy_gives_the_omega_upgrade() -> None:
     assert game.eval("AP_BRIDGE.cap('weapon:enforcer')") is None          # no cap: up to 10 with Omega
 
 
-def test_prologue_burst_pistol_is_not_given_again() -> None:
+def test_burst_pistol_first_copy_grants_after_parade_skip() -> None:
     game = progressive_game()
-    receive(game, "progressive:burst_pistol")
+    game.weapon_records(burst_pistol=450)
+    game.frame(30)
+    assert game.xp("burst_pistol") == 450
     assert game.eval("RANDO.state.inventory['weapon:burst_pistol']") is None
+    receive(game, "progressive:burst_pistol")
+    assert game.eval("RANDO.state.inventory['weapon:burst_pistol']") is True
+    assert game.eval("RANDO.state.real['weapon:burst_pistol'].status") == "queued"
     assert game.eval("AP_BRIDGE.cap('weapon:burst_pistol')") == 1
+    game.frame(30)
+    assert game.xp("burst_pistol") == 0
+    assert game.call("ap_receive", 1, [["progressive:burst_pistol", ""]]) == "1"
+    assert game.eval("AP_BRIDGE.copies('weapon:burst_pistol')") == 1
+    receive(game, "progressive:burst_pistol")
+    assert game.eval("AP_BRIDGE.cap('weapon:burst_pistol')") == 2
+
+
+def test_burst_pistol_already_owned_is_not_queued_again() -> None:
+    game = progressive_game()
+    game.fire("PurchaseWeaponEvent", WeaponName="BurstPistol")
+    assert game.eval("RANDO.state.real['weapon:burst_pistol'].status") == "owned"
+    receive(game, "progressive:burst_pistol")
+    assert game.eval("RANDO.state.inventory['weapon:burst_pistol']") is True
+    assert game.eval("RANDO.state.real['weapon:burst_pistol'].status") == "owned"
+    assert game.eval("RANDO.state.real['weapon:burst_pistol'].tries") == 0
 
 
 def test_capped_weapon_is_locked_at_the_start_of_its_level() -> None:
@@ -475,7 +527,8 @@ def test_weapon_xp_item_is_ratchetras_xp_reward(game: Game) -> None:
     # queued like RatchetRA's own XP rewards, under the item's number: its Omega module gives it to a weapon you hold
     assert game.eval("RANDO.state.xp_pending['ap:1']") == 5000
     assert list(game.h.xp_requests.values()) == ["ap:1=5000"]
-    assert any("From Bob: 5000 weapon XP - goes to a weapon you hold" in n for n in game.notices)
+    game.frame(2)
+    assert any("Received 5000 weapon XP from Bob - goes to a weapon you hold" in n for n in game.notices)
     # no currency, no item
     assert game.eval("#(RANDO.state.currency_queue or {})") == 0
     assert game.eval("next(RANDO.state.inventory)") is None
@@ -505,7 +558,7 @@ def test_report_says_what_the_bridge_saw(game: Game) -> None:
     game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=1, CurrentXP=1200)
     receive(game, "access:savali")
     report = game.call("ap_report")
-    assert report.startswith("APRiftApart bridge 0.4.2 (protocol 4)")
+    assert report.startswith("APRiftApart bridge 0.4.5 (protocol 4)")
     assert "state ready, seed " + SEED in report
     assert "WeaponLevelUpEvent: 1 seen (last: CurrentXP=1200, NewLevel=1, PrevLevel=0, WeaponName=WEAPON_ENFORCER)" \
         in report
@@ -583,7 +636,9 @@ def test_purchase_is_a_check_once() -> None:
     # her own two VendorPurchaseEvents are not counted again
     game.fire("VendorPurchaseEvent", WeaponName="ProtoShotgun")
     assert status(game)["checked"] == "2"
-    # the weapon you bought is yours: the bridge leaves the game's purchase alone
+    # This harness has no AP helper. Checks still count, and the failure is visible.
+    assert status(game)["shop_helper"] == "missing"
+    assert "unavailable" in status(game)["shop_error"]
     assert game.eval("RANDO.state.ap_shop['vendor:enforcer']") is True
 
 

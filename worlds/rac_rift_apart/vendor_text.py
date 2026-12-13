@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import struct
 import sys
+import zlib
 from dataclasses import dataclass, field
 from typing import Iterable, Protocol
 
@@ -50,6 +51,34 @@ DESCRIPTION_TAGS: dict[str, tuple[str, int]] = {
     "vendor:void_repulser": ("WEAPON_MAGSHIELD_DESC", 3658177690),
     "vendor:warmonger": ("WEAPON_WARMONGER_DESC", 2184846036),
 }
+
+
+def tag_id(tag: str) -> int:
+    """Same CRC initial value and final XOR as rivet.hash."""
+    return zlib.crc32(tag.encode("ascii"), 0xEDB88320 ^ 0xFFFFFFFF) ^ 0xFFFFFFFF
+
+
+# The locked row uses the uppercase display name and the coming-soon card.
+# Keep its normal name and its upgrade descriptions intact.
+ROW_TAGS = {key.removeprefix("vendor:"): tag.removesuffix("_DESC")
+            for key, (tag, _) in DESCRIPTION_TAGS.items()}
+ROW_TAGS["burst_pistol"] = "WEAPON_BURSTPISTOL"
+TEXT_TAGS = dict(DESCRIPTION_TAGS)
+for weapon, base in ROW_TAGS.items():
+    for prefix, suffix in (("row", "_UC"), ("card", "_DESC_SOON")):
+        TEXT_TAGS[f"{prefix}:{weapon}"] = (base + suffix, tag_id(base + suffix))
+
+
+def lock_labels(locked: set[str], checked: set[str]) -> dict[str, str]:
+    labels = {}
+    for weapon in locked & ROW_TAGS.keys():
+        if weapon == "burst_pistol":
+            labels["row:burst_pistol"] = "NO AP CHECK"
+            labels["card:burst_pistol"] = "Burst Pistol - AP item"
+        elif "vendor:" + weapon in checked:
+            labels["row:" + weapon] = "AP SENT"
+            labels["card:" + weapon] = "AP SENT - " + weapon.replace("_", " ").title()
+    return labels
 
 
 def reward_text(item: str, player: str | None) -> str:
@@ -181,8 +210,15 @@ class VendorText:
                     return 0
                 self.table.load_index(self.memory)
             done = 0
+            # A real delivery releases its lock. Restore the game's name immediately.
+            for key in list(self.mine):
+                if key.startswith(("row:", "card:")) and key not in rewards:
+                    slot = self.table.slot(self.memory, TEXT_TAGS[key][1])
+                    if slot and slot[1] == self.mine[key]:
+                        self.memory.write(slot[0], self.originals[key])
+                    self.mine.pop(key)
             for key, text in rewards.items():
-                tag = DESCRIPTION_TAGS.get(key)
+                tag = TEXT_TAGS.get(key)
                 slot = tag and self.table.slot(self.memory, tag[1])
                 if not slot:
                     continue
@@ -215,7 +251,7 @@ class VendorText:
             if self.memory is None or self.table is None or not self.memory.alive():
                 return 0
             for key, mine in list(self.mine.items()):
-                slot = self.table.slot(self.memory, DESCRIPTION_TAGS[key][1])
+                slot = self.table.slot(self.memory, TEXT_TAGS[key][1])
                 if slot and slot[1] == mine:
                     self.memory.write(slot[0], self.originals[key])
                     restored += 1

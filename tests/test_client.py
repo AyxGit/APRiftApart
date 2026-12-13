@@ -106,6 +106,64 @@ def ids(world, *names):
     return [table[n] for n in names]
 
 
+@pytest.mark.parametrize("progressive", [False, True])
+def test_burst_pistol_delivery_after_parade_skip(world, progressive):
+    async def run():
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        try:
+            ctx.slot_data.update(starting_weapons=0, shop_checks=True, progressive_weapons=int(progressive),
+                                 progressive_steps={"weapon:burst_pistol": 6} if progressive else {})
+            await ctx.tick()
+            game.frame(5)
+            assert game.call("rando_mark_restored") == "ok"
+            assert game.eval("RANDO.state.inventory['weapon:burst_pistol']") is None
+            name = "Progressive Burst Pistol" if progressive else "Burst Pistol"
+            item_id, = ids(world, name)
+            ctx.items_received = [ctx.network_item(item_id, 1234, 2)]
+            await ctx.tick()
+            await ctx.tick()
+            assert game.eval("RANDO.state.ap_received") == 1
+            assert game.eval("RANDO.state.inventory['weapon:burst_pistol']") is True
+            assert game.eval("RANDO.state.real['weapon:burst_pistol'].status") == "queued"
+            assert not ctx.sent_checks
+        finally:
+            await ctx.shutdown()
+
+    asyncio.run(run())
+
+
+def test_seven_slots_with_different_item_tables(world):
+    async def run():
+        from NetUtils import NetworkSlot, SlotType
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        try:
+            await ctx.tick()
+            game.frame(5)
+            game.call("rando_mark_restored")
+            item_id, = ids(world, "Glitch")
+            for slot in range(2, 8):
+                name = f"Game {slot}"
+                ctx.player_names[slot] = f"Alias {slot}"
+                ctx.slot_info[slot] = NetworkSlot(f"P{slot}", name, SlotType.player)
+                ctx.item_names.update_game(name, {f"Treasure {slot}": item_id})
+                ctx.on_package("PrintJSON", {"type": "ItemSend", "receiving": slot,
+                                            "item": ctx.network_item(item_id, slot, 1)})
+            ctx.items_received = [ctx.network_item(item_id, 45, 7)]
+            for _ in range(3):
+                await ctx.tick()
+            game.frame(1300)
+            for slot in range(2, 8):
+                assert sum(f"Sent Treasure {slot} to Alias {slot}" in n for n in game.notices) == 1
+            assert sum("Received Glitch from Alias 7" in n for n in game.notices) == 1
+            assert not ctx.sent_checks
+        finally:
+            await ctx.shutdown()
+
+    asyncio.run(run())
+
+
 def test_client_plays_a_session(world) -> None:
     asyncio.run(play_a_session(world))
 
@@ -140,10 +198,16 @@ async def play_a_session(world) -> None:
     assert ctx.sent_checks == [location]                     # not sent twice
 
     # an item this slot sent to someone else is shown on the HUD
-    ctx.queue_item_message({"type": "ItemSend", "receiving": 2, "item": NetworkItem(1, location, 1)})
+    for _ in range(2):
+        ctx.queue_item_message({"type": "ItemSend", "receiving": 2, "item": NetworkItem(hoverboots, location, 1)})
+    ctx.queue_item_message({"type": "ItemSend", "receiving": 1, "item": NetworkItem(bolts, 77, 1)})
+    ctx.queue_item_message({"type": "ItemSend", "receiving": 3, "item": NetworkItem(1, 100, 2)})
+    assert ctx.hud_messages == ["Sent Hoverboots to Bob"]
     await ctx.tick()
-    game.frame(60)
-    assert any("Sent" in n and "Bob" in n for n in game.notices + game.logs)
+    game.frame(450)
+    assert sum("Sent Hoverboots to Bob" in n for n in game.notices) == 1
+    assert sum("Received Enforcer from Bob" in n for n in game.notices) == 1
+    assert any("Received 2500 Bolts from your own world" in n for n in game.notices)
 
     # level-ups are checks too
     game.fire("WeaponLevelUpEvent", WeaponName="ProtoShotgun", PrevLevel=0, NewLevel=2)   # counted from 0
@@ -208,10 +272,10 @@ def test_client_debug_and_report(world, tmp_path) -> None:
         reports = list(tmp_path.glob("RiftApart_report_*.txt"))
         assert len(reports) == 1
         text = reports[0].read_text(encoding="utf-8")
-        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.2 (protocol 4)")
+        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.5 (protocol 4)")
         assert "server not connected" in text
         assert "slot options: " in text and "bolt_multiplier=2" in text
-        assert "APRiftApart bridge 0.4.2 (protocol 4)" in text
+        assert "APRiftApart bridge 0.4.5 (protocol 4)" in text
         assert "state waiting" in text
         assert not ctx.want_report
 
@@ -305,6 +369,30 @@ def test_client_shop_checks_and_deathlink(world) -> None:
         game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN")
         await ctx.tick()
         assert enforcer_at in ctx.sent_checks
+        assert memory.text(0x5000_0123, DESCRIPTION_TAGS["vendor:enforcer"][1]).startswith("Done")
+        assert "Enforcer" not in game.call("ap_shop_lines")
+        assert "Mr. Fungi" in game.call("ap_shop_lines")
+        # Previously checked by another client, absent from this local test save.
+        ctx.checked_locations.add(fungi_at)
+        await ctx.tick()
+        assert game.call("ap_shop_lines") == ""
+        assert ctx.displayed_shop_checks == {"vendor:enforcer", "vendor:mr_fungi"}
+        assert game.eval("RANDO.state.ap_shop['vendor:mr_fungi']") is True
+        assert game.eval("RANDO.state.inventory['weapon:mr_fungi']") is None
+        # Names change on the live lock signal, not on a normal story padlock.
+        from test_vendor_text import FakeMemory, text_table
+        base, row, pistol = 0x5000_0123, 48112276, 1983639102
+        memory = FakeMemory({base: bytearray(text_table({row: "THE ENFORCER", pistol: "BURST PISTOL",
+                                                        **{k: "Test description" for _, k in DESCRIPTION_TAGS.values()}})
+                                            + b"\0" * 64)})
+        ctx.vendor_text = VendorText(lambda: memory)
+        game.lua.execute("AP_BRIDGE.shop_locked={enforcer=true,burst_pistol=true}")
+        await ctx.tick()
+        assert memory.text(base, row) == "AP SENT"
+        assert memory.text(base, pistol) == "NO AP CHECK"
+        game.lua.execute("AP_BRIDGE.shop_locked={burst_pistol=true}")
+        await ctx.tick()
+        assert memory.text(base, row) == "THE ENFORCER"
 
         # a death in the game goes to the others, once
         game.fire("PlayerDeathEvent", ClientIndex=0)

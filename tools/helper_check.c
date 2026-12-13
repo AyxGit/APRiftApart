@@ -2,6 +2,7 @@
  * rando_give_core.h (the include path picks which one), run against an exe image the caller has mapped.
  * Freestanding like rando_give.dll itself: no C runtime, no imports. */
 #include "rando_give_core.h"
+#include "../native/ap_shop.h"
 
 void *memset(void *d, int c, unsigned long long n) {
 	u8 *p = d;
@@ -29,6 +30,7 @@ __declspec(dllexport) u32 hc_verify(u8 *base) {
 	s.base = base;
 	if (rg_verify(base)) {
 		r |= 1;
+		if (ap_shop_verify(base)) r |= 8;
 	}
 	if (rg_verify_missions(base)) {
 		r |= 2;

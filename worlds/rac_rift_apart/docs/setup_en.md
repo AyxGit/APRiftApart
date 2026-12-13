@@ -9,7 +9,7 @@
 - [Archipelago](https://github.com/ArchipelagoMW/Archipelago/releases) 0.6.8 or newer.
 - `APRiftApart-<version>.zip` from the [APRiftApart releases](https://github.com/AyxGit/APRiftApart/releases). It
   holds everything else: [RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA) v0.75 (MegaRay's randomizer
-  that APRiftApart runs on, MIT licence), its helper DLL for Steam and a build of it for Epic, the bridge, the
+  that APRiftApart runs on, MIT licence), AP shop helper DLLs for Steam and Epic, the bridge, the
   apworld and an installer. (To build it from the repository: `python tools/build_package.py <RatchetRA v0.75
   player release zip>`, into `dist`.)
 
@@ -86,13 +86,75 @@ The client log tells you what it is waiting for. Useful commands:
 | `/shop` | With `shop_checks`: list what buying each of Ms. Zurkon's weapons still for sale sends (also listed each time her shop opens) |
 | `/shop_text on` / `off` | With `shop_checks`, on Windows: her weapon descriptions say what buying each sends (on by default), or go back to the game's own text |
 | `/debug on` | Write every action of the game bridge to rivet_hook's log (`/debug off` stops it) |
+| `/audit` | Compare coordinates, gadgets and base weapons with the connected slot's receipts |
+| `/repair list` | Show the local recovery commands and supported items |
+
+### Local save repairs
+
+Use the **Rift Apart client** command box while connected to the correct slot. Stand somewhere safe,
+close the shop and wait for loading and deliveries to finish. Leave the built-in companion enabled.
+
+1. Run `/audit`. Compare the result with your inventory and ship menu. An asterisk marks a manual grant.
+   A delivery marked pending may still arrive. Wait for it before making changes.
+2. Preview **one** change. Use `/repair list` to see accepted names. Spaces and hyphens are fine.
+3. Check the name, your current planet, the local state and whether AP sent it. Use `/repair cancel` to
+   discard the preview or `/repair apply` within 90 seconds to back up and apply that change. A new delivery,
+   reconnect, load or relevant inventory change invalidates the preview.
+4. Wait for the client result. For gear, "queued" or "dispatched" means the request was made. Close and
+   reopen the relevant menu to verify it. Run `/audit` again and check after a normal autosave and reload.
+
+| Goal | Command to preview |
+|---|---|
+| Restore a missing item from your AP receipts or remove an extra copy with no receipt | `/repair match Glitch` |
+| Open a missing destination to escape a softlock | `/repair add Sargasso` |
+| Take away an early destination after leaving it | `/repair remove Blizar Prime` |
+| Borrow a story gadget for a required hack | `/repair add Glitch` |
+| Give back the borrowed gadget after finishing the hack | `/repair remove Glitch` |
+| Remove an unexpected weapon | `/repair remove Burst Pistol` |
+
+**Scope and limits**
+
+- The audit compares the slot's receipts to RatchetRA's saved state, observed pickups and available weapon
+  records. It cannot inspect every native inventory entry. It does not change anything. Use explicit
+  removal only when you can verify the extra item. Never add a second copy of a gadget you already hold.
+- Covers 10 coordinate sets, Box Breaker, Glitch, Hoverboots, Map-O-Matic, Omniglove and 20 base weapons.
+  Corson V, Nefarious City, Scarstu and your current destination are protected from removal. Coordinates
+  change the randomizer's travel list. They cannot rewind a mission, undo a visit or bypass story prerequisites.
+- Avoid removing gear during a mission that requires it. A weapon can lose XP or upgrades when removed.
+  Omega-equipped weapons are protected. There are no commands to edit abilities, restored weapons,
+  armor, levels, Progressive copies, currency, or story completion.
+- Repairs never change AP receipts, resend locations, or edit another slot. Manual weapons with no AP receipt
+  skip automatic vendor and weapon-level checks. A later real receipt restores normal handling. Gameplay
+  still triggers normal checks. Removing a received item does not replay it on reconnect. Use `/repair match`
+  with its name to request the missing item again. Coordinate and gear changes can persist across sessions.
+
+**Backup and recovery**
+
+Before each confirmed change the client exports the current randomizer state to
+`<game folder>\rando_companion\randomizer_saves\repairs\<timestamp>-<fingerprint>-<id>\`. It also copies the
+on-disk game slots it finds under Documents into `slots\<profile>\` there. The client prints the path and count.
+Zero means only the randomizer state is backed up. Native slots reflect the last game save, so unsaved play
+cannot be recovered from them. If a backup or verification fails the client stops before applying the change.
+
+For an immediate rollback, close the game and client first. Keep a copy of your current files. Restore the
+matching `rando_<fingerprint>.lua` from the repair folder into `randomizer_saves`. If you also need to restore
+the native game, restore **only the corresponding slot** from the matching profile to
+`Documents\Ratchet & Clank - Rift Apart\<profile>\`. A local rollback cannot undo server checks or take
+items back from other players. Reconnect to the same seed and slot and verify with `/audit`.
 
 ### Things to know
+
+- The HUD shows **Sent [item] to [player]** and **Received [item] from [player]**. Self-found items
+  say **from your own world**. These notices wait while the shop is open. The Omega inventory scan stays
+  in the log. A receipt confirms the AP item arrived. Check `/report` for pending currency payouts.
 
 - Your starting items (three planets' Coordinates, Hoverboots, the Map-O-Matic and your starting weapons) arrive from
   the server just after the game starts.
 - Ms. Zurkon still sells ammo and armor. Her weapon slots are closed, because weapons come from the multiworld, unless
-  your YAML turns on `shop_checks`.
+  your YAML turns on `shop_checks`. For shop checks, confirm that `/report` says `shop helper ready` before buying.
+  A purchase checks a location and spends bolts. Only the reward assigned by Archipelago should stay in your inventory.
+  Reopen the shop to see the padlock on checked weapons. With shop text on, **AP SENT** means the client
+  sent the check and **NO AP CHECK** marks the one-bolt pistol. Use `/shop` to see unchecked purchases.
 - Each Archipelago slot gets its own RatchetRA save (named after the seed), so you can switch between slots or go back
   to normal RatchetRA. Normal RatchetRA needs the bridge file removed.
 - Items given while the game was closed are delivered the next time the client connects.
@@ -114,8 +176,9 @@ The client log tells you what it is waiting for. Useful commands:
 | `RatchetRA could not make the seed` | Look in rivet_hook's log for `RANDO-SEED` lines and report them. |
 
 If items only ever arrive on Nefarious City, look in `rivet.log` for `direct delivery`. `refused this exe (nothing
-patched)` means the helper DLL does not match your game: on the Epic version, use `epic/rando_give.dll` (step 2); on
-Steam, use RatchetRA's own.
+patched)` means the helper DLL does not match your game. Close the game and install the matching
+`helpers\epic\rando_give.dll` or `helpers\steam\rando_give.dll` from the APRiftApart package (step 2).
+RatchetRA's original helper cannot take back a shop purchase.
 
 rivet_hook's log shows more detail. When reporting a problem, type `/report` in the
 client and include the report it saves and the client's log (both in Archipelago's `logs` folder), and rivet_hook's

@@ -111,6 +111,12 @@ class TestGoldBoltGoal(RiftApartTestBase):
 class TestMinimal(RiftApartTestBase):
     options = {"armor_pods": False, "collectibles": False, "omega_weapons": False, "starting_weapons": 0}
 
+    def test_burst_pistol_is_a_useful_pool_item(self) -> None:
+        self.assertNotIn("weapon:burst_pistol", self.world.starting_keys)
+        pistols = [i for i in self.multiworld.itempool if i.player == self.player and i.name == "Burst Pistol"]
+        self.assertEqual(len(pistols), 1)
+        self.assertTrue(pistols[0].useful)
+
     def test_no_armor_or_collectibles(self) -> None:
         names = {loc.name for loc in self.multiworld.get_locations(self.player)}
         for info in LOCATIONS.values():
