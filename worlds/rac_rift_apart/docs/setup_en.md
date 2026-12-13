@@ -73,6 +73,7 @@ The client log tells you what it is waiting for. Useful commands:
 | `/unsaved` | Start without the companion. Progress is then **not** saved between game sessions |
 | `/resync` | Send every checked location to the server again |
 | `/report` | Save a report of what the game side sees (for bug reports and playtests) to Archipelago's `logs` folder |
+| `/shop` | With `shop_checks`: list what buying each of Ms. Zurkon's weapons still for sale sends (also listed each time her shop opens) |
 | `/debug on` | Write every action of the game bridge to rivet_hook's log (`/debug off` stops it) |
 
 ### Things to know

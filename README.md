@@ -45,8 +45,9 @@ item you get, including your starting items, comes from the Archipelago server.
   upgrade. A capped weapon's XP is held and handed back with its next Progressive item.
 - **Multipliers (option):** Bolts, Raritanium, weapon XP and hero XP, through the game's own economy settings (the
   ones Challenge Mode raises), outside Challenge Mode too.
-- **Shop checks (option):** Ms. Zurkon sells her own weapons, and the first purchase of each is a check. While you
-  look at a weapon, the HUD says what buying it sends.
+- **Shop checks (option):** Ms. Zurkon sells her own weapons, and the first purchase of each is a check. When her
+  shop opens, the client lists what buying each weapon sends. How dear a weapon may be and still hold progression is
+  an option.
 - **DeathLink (option).**
 - **Goal:** defeat Emperor Nefarious, or collect a number of Gold Bolts.
 - **Tracker:** [Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases) support, without a YAML.
@@ -84,9 +85,10 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
   non-progression items.
 - Without `shop_checks`, Ms. Zurkon's weapon shop is closed (RatchetRA's `shop_weapons = 0`), because its stock
   would bypass the item pool.
-- 0.4.0's shop checks and DeathLink use purchase and death events that have been watched in the game, but no seed has
-  used them yet. The HUD line on Ms. Zurkon's screen waits for her weapon-preview event, which did not fire in the one
-  test so far. The DeathLink kill (a deadly `DamageRequest` sent to Ratchet) has not been tried.
+- 0.4.0's shop checks and DeathLink use purchase, shop and death events that have been watched in the game, but no
+  seed has used them yet. The DeathLink kill (a deadly `DamageRequest` sent to Ratchet) has not been tried. What a
+  purchase sends is listed in the client, not in the game: the game holds HUD messages back while her shop is open,
+  and its events don't say which weapon is selected.
 - The level-up events the level checks use have been watched in the game (Epic version): they name the weapon in a
   way the bridge matches, and count levels from 0 where the game's screens count from 1, which the bridge allows for.
   No seed has been played with them yet. The rest of the 0.2.0 options (progressive weapon caps, multipliers) and

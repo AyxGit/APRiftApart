@@ -606,27 +606,39 @@ def test_shop_checks_are_saved_and_merged() -> None:
     assert dict(saved.items()) == {"vendor:enforcer": True}
 
 
-def test_her_screen_says_what_a_purchase_sends() -> None:
+def shop_lines(game: Game) -> list[str]:
+    return [line for line in game.call("ap_shop_lines").split("\n") if line]
+
+
+def test_her_weapons_for_sale_are_listed() -> None:
     game = started(Game(RATCHETRA), SHOP)
-    assert game.call("ap_shop_info", [["vendor:enforcer", "sends Hookshot to Alice"],
-                                      ["vendor:shatterbomb", "gives you Gold Bolt"]]) == "2"
-    assert status(game)["shop_info"] == "2"
-    before = len(game.notices)
-    game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_PROTOSHOTGUN")
-    assert any("Enforcer: sends Hookshot to Alice" in n for n in game.notices[before:]) or \
-        any("Enforcer: sends Hookshot to Alice" in line for line in game.logs)
-    # the same weapon again right away is not shown again; another one is
-    shown = len(game.notices) + len(game.logs)
-    game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_PROTOSHOTGUN")
-    assert len(game.notices) + len(game.logs) == shown
-    game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_PROTOGRENADE")
-    assert any("Shatterbomb: gives you Gold Bolt" in n for n in game.notices + game.logs)
-    # once bought, nothing more to say about it
+    receive(game, "access:corson_v")
+    assert game.call("ap_shop_info", [["vendor:enforcer", "sends Hookshot to Alice", "corson_v"],
+                                      ["vendor:shatterbomb", "gives you Gold Bolt", "corson_v"],
+                                      ["vendor:headhunter", "sends Bolts to Bob", "ardolis"]]) == "3"
+    assert status(game)["shop_info"] == "3"
+    # in the client's order, only for planets you can reach (no Ardolis yet)
+    assert shop_lines(game) == ["Enforcer: sends Hookshot to Alice", "Shatterbomb: gives you Gold Bolt"]
+    # a weapon bought, a planet opened
     game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN", WeaponConfig=ENFORCER_CONFIG)
-    game.frame(200)
-    shown = len(game.notices) + len(game.logs)
-    game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_PROTOSHOTGUN")
-    assert not any("Hookshot" in n for n in (game.notices + game.logs)[shown:])
+    receive(game, "access:ardolis")
+    assert shop_lines(game) == ["Shatterbomb: gives you Gold Bolt", "Headhunter: sends Bolts to Bob"]
+
+
+def test_her_shop_opening_is_counted_and_shows_nothing() -> None:
+    game = started(Game(RATCHETRA), SHOP)
+    game.call("ap_shop_info", [["vendor:enforcer", "sends Hookshot to Alice", None]])
+    before = len(game.notices)
+    game.fire("UIWeaponVendorOpenEvent")
+    game.fire("UIWeaponVendorOpenEvent")
+    game.frame(300)
+    assert status(game)["shop_opens"] == "2"
+    assert game.notices[before:] == []          # the game holds HUD messages back while her screen is open
+
+
+def test_her_shop_lines_need_shop_checks(game: Game) -> None:
+    game.call("ap_shop_info", [["vendor:enforcer", "sends Hookshot to Alice", "corson_v"]])
+    assert shop_lines(game) == []
 
 
 # ---------------------------------------------------------------------------------------------- 0.4.0: DeathLink

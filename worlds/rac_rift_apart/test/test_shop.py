@@ -12,6 +12,17 @@ def location_names(test: RiftApartTestBase) -> set[str]:
     return {loc.name for loc in test.multiworld.get_locations(test.player)}
 
 
+def check_price_limit(test: RiftApartTestBase, limit: int) -> None:
+    """Slots dearer than shop_progression_max_price refuse what anyone needs; the others take it."""
+    needed = next(item for item in test.multiworld.itempool if item.player == test.player and item.advancement)
+    for info in VENDOR:
+        location = test.multiworld.get_location(info.name, test.player)
+        test.assertEqual(location.item_rule(needed), info.price <= limit, info.name)
+        if info.price > limit and location.item is not None:
+            test.assertFalse(location.item.classification & ItemClassification.progression,
+                             f"{info.name} holds {location.item.name}")
+
+
 class TestNoShopChecksByDefault(RiftApartTestBase):
     def test_no_vendor_locations(self) -> None:
         names = location_names(self)
@@ -45,15 +56,7 @@ class TestShopChecks(RiftApartTestBase):
             self.assertIn(weapon, pool | start)
 
     def test_dear_slots_hold_nothing_anyone_needs(self) -> None:
-        for info in VENDOR:
-            location = self.multiworld.get_location(info.name, self.player)
-            if info.price > 10000:
-                self.assertFalse(info.progression)
-                if location.item is not None:
-                    self.assertFalse(location.item.classification & ItemClassification.progression,
-                                     f"{info.name} holds {location.item.name}")
-            else:
-                self.assertTrue(info.progression)
+        check_price_limit(self, 10000)
 
     def test_a_slot_belongs_to_its_visit(self) -> None:
         location = self.multiworld.get_location("Ms. Zurkon: Headhunter", self.player)
@@ -65,3 +68,18 @@ class TestShopChecks(RiftApartTestBase):
         slot = self.world.fill_slot_data()
         self.assertIs(slot["shop_checks"], True)
         self.assertIs(slot["death_link"], True)
+
+
+class TestShopPriceLimitAll(RiftApartTestBase):
+    options = {"shop_checks": True, "shop_progression_max_price": "all"}
+
+    def test_every_slot_may_hold_progress(self) -> None:
+        check_price_limit(self, 40000)
+
+
+class TestShopPriceLimitNone(RiftApartTestBase):
+    options = {"shop_checks": True, "shop_progression_max_price": 0}
+
+    def test_no_slot_holds_progress(self) -> None:
+        check_price_limit(self, 0)
+        self.assertEqual(self.world.fill_slot_data()["shop_progression_max_price"], 0)

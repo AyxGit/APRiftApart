@@ -17,7 +17,7 @@ For playtests (world 0.3.0): /debug turns the bridge's trace on (every action it
 saves what the bridge sees and reads from the game, with this client's side, to a file in Archipelago's logs folder.
 
 World 0.4.0: with shop_checks the client scouts Ms. Zurkon's locations and tells the game what buying each weapon
-sends (ap_shop_info); with death_link it tags its connection, sends a death when the game's count of them goes up
+sends (ap_shop_info), and lists what those still for sale send each time her shop opens (and on /shop); with death_link it tags its connection, sends a death when the game's count of them goes up
 (ap_status deaths=) and passes deaths from others to the game (ap_kill).
 """
 
@@ -129,6 +129,14 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
         logger.info("Asking the game for a report.")
         return True
 
+    def _cmd_shop(self) -> bool:
+        """List what buying each of Ms. Zurkon's weapons still for sale sends (with shop_checks)."""
+        if not self.ctx.slot_data.get("shop_checks"):
+            logger.info("This slot has no shop checks.")
+            return False
+        self.ctx.want_shop_list = True
+        return True
+
     def _cmd_resync(self) -> bool:
         """Send every checked location to the server again."""
         self.ctx.sent_keys.clear()
@@ -162,8 +170,10 @@ class RiftApartContext(CommonContext):
         self.deaths_seen: int | None = None   # the game's death count last seen (None: not looked at yet)
         self.pending_kill: str | None = None  # a DeathLink from someone else, until the game has passed it on
         self.want_scout = False               # shop_checks: ask the server what Ms. Zurkon's weapons send
-        self.shop_lines: list[list[str]] = [] # [location key, what buying it sends], for ap_shop_info
+        self.shop_lines: list[list[str]] = [] # [location key, what buying it sends, its planet], for ap_shop_info
         self.shop_info_sent = False
+        self.shop_opens: int | None = None    # her shop's open count last seen (None: not looked at yet)
+        self.want_shop_list = False
 
     # ------------------------------------------------------------------ server
     async def server_auth(self, password_requested: bool = False) -> None:
@@ -206,11 +216,12 @@ class RiftApartContext(CommonContext):
             except KeyError:
                 name = "an item"
             if item.player == self.slot:
-                lines.append([key, f"gives you {name}"])
+                text = f"gives you {name}"
             else:
-                lines.append([key, f"sends {name} to {self.player_names.get(item.player, item.player)}"])
+                text = f"sends {name} to {self.player_names.get(item.player, item.player)}"
+            lines.append([key, text, LOCATIONS[key].planet])
         if lines:
-            self.shop_lines = sorted(lines)
+            self.shop_lines = sorted(lines, key=lambda line: (LOCATIONS[line[0]].price, line[0]))    # cheapest first
             self.shop_info_sent = False
 
     def on_deathlink(self, data: dict[str, Any]) -> None:
@@ -446,6 +457,27 @@ class RiftApartContext(CommonContext):
         if self.shop_lines and (not self.shop_info_sent or status.get("shop_info") == "0"):
             await self.game_call("ap_shop_info", self.shop_lines)
             self.shop_info_sent = True
+        # her shop opened (the HUD cannot show anything over it): the list goes to this window
+        opens = int(status.get("shop_opens", "0"))
+        if self.shop_opens is not None and opens > self.shop_opens:
+            self.want_shop_list = True
+        self.shop_opens = opens
+        if self.want_shop_list:
+            self.want_shop_list = False
+            await self.show_shop_list()
+
+    async def show_shop_list(self) -> None:
+        if not self.shop_lines:
+            logger.info("Ms. Zurkon: the server has not said yet what her weapons send.")
+            return
+        text = await self.game_call("ap_shop_lines")
+        lines = [line for line in (text or "").split("\n") if line]
+        if not lines:
+            logger.info("Ms. Zurkon: every weapon on the planets you can reach is bought.")
+            return
+        logger.info("Ms. Zurkon's weapons (planets you can reach, cheapest first):")
+        for line in lines:
+            logger.info(f"  {line}")
 
     async def show_messages(self) -> None:
         for _ in range(min(MESSAGES_PER_POLL, len(self.hud_messages))):

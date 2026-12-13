@@ -212,6 +212,7 @@ class RiftApartWorld(World):
             "armor_pods": bool(self.options.armor_pods),
             "collectibles": bool(self.options.collectibles),
             "shop_checks": bool(self.options.shop_checks),
+            "shop_progression_max_price": self.options.shop_progression_max_price.value,
             "death_link": bool(self.options.death_link),
             "weapon_level_checks": self.options.weapon_level_checks.value,
             "hero_level_checks": self.options.hero_level_checks.value,

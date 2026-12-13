@@ -28,8 +28,9 @@
 --   * 0.3.0: diagnostics for playtests. The bridge counts the game events it uses and keeps its last actions;
 --     ap_report returns all of it with what it reads from the game, ap_debug writes every action to rivet.log.
 --   * 0.4.0: shop checks. With the slot's shop_checks, Ms. Zurkon sells her own weapons (RatchetRA's shop is left as
---     the game has it) and the first purchase of each is a check of Archipelago's own ("vendor:enforcer"). While you
---     look at her weapons, the HUD says what buying each one sends (the client finds out: ap_shop_info).
+--     the game has it) and the first purchase of each is a check of Archipelago's own ("vendor:enforcer"). When her
+--     shop opens, the client lists what buying each weapon still for sale sends (ap_shop_info, ap_shop_lines).
+--     The HUD cannot: the game holds HUD messages back while her screen is open.
 --   * 0.4.0: DeathLink. Your deaths are counted for the client (ap_status deaths=), and ap_kill sends the hero a deadly
 --     DamageRequest when someone else's death arrives. See "DeathLink" below.
 --
@@ -463,8 +464,8 @@ end
 -- "WEAPON_PROTOSHOTGUN", WeaponConfig its config id) and VendorPurchaseEvent twice ("ProtoShotgun", one to each of her
 -- two actors), so PurchaseWeaponEvent is the one counted.
 -- ------------------------------------------------------------------------------------------------------------
-A.shop_info = {}                 -- "vendor:enforcer" -> what buying it sends, from the client (ap_shop_info)
-A.HOVER_REPEAT = 120             -- frames before the same weapon's line is shown again (about 2 s)
+A.shop_info = {}                 -- "vendor:enforcer" -> { text = what buying it sends, planet = ..., n = order }
+A.shop_opens = 0                 -- times her shop opened in this game session (ap_status shop_opens=)
 function A.shop_on()
   return RANDO_SEED ~= nil and RANDO_SEED.ap ~= nil and (A.options or {}).shop_checks == true
 end
@@ -494,17 +495,28 @@ function A.on_purchase(fields)
   return 1
 end
 
--- her screen shows a weapon (its preview video starts): the HUD says what buying it sends
-function A.on_vendor_weapon(fields)
-  if not (A.shop_on() and A.ready()) then return end
-  local key = A.weapon_key((fields or {}).WeaponName)
-  if not key then return end
-  local lid = "vendor:" .. key:sub(8)
-  local text = A.shop_info[lid]
-  if not text or (R.state.ap_shop and R.state.ap_shop[lid]) then return end
-  if A.hover_lid == lid and A.frames - (A.hover_at or 0) < A.HOVER_REPEAT then return end
-  A.hover_lid, A.hover_at = lid, A.frames
-  R.say(A.weapon_label(key) .. ": " .. text, { type = "corner", duration = 4 })
+-- Her shop opening: the client lists the weapons not bought yet, on planets you can reach (A.vendor_lines), in its
+-- window. Seen in the game (2026-12-12): opening her shop sends UIWeaponVendorStartEvent, UIWeaponVendorOpenEvent,
+-- UIWeaponVendorTabEvent and UIWeaponVendorPurchaseTabOpenEvent, closing it UIWeaponVendorCloseEvent, all without
+-- fields. Moving the cursor sends UIWeaponVendorMoveEvent, also without fields, so which weapon is selected is not
+-- known; UIWeaponVendorVideoStartEvent (with WeaponName) never fired. HUD messages sent while her screen is open only
+-- show once it closes, so the HUD is no use there.
+function A.vendor_lines()
+  local S, lines = R.state, {}
+  for lid, e in pairs(A.shop_info) do
+    local reachable = not e.planet or not S.access or S.access[e.planet] ~= nil
+    if not (S.ap_shop and S.ap_shop[lid]) and reachable then lines[#lines + 1] = { lid = lid, e = e } end
+  end
+  table.sort(lines, function(a, b) return (a.e.n or 0) < (b.e.n or 0) end)
+  for i, l in ipairs(lines) do
+    local key = "weapon:" .. l.lid:sub(8)
+    lines[i] = A.weapon_label(key) .. ": " .. l.e.text
+  end
+  return lines
+end
+function A.on_vendor_open()
+  A.shop_opens = A.shop_opens + 1
+  A.trace("shop open", A.shop_opens)
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -547,9 +559,7 @@ if R.subscribe then
   R.subscribe("HeroLevelUpBeginEvent", function(ev) A.saw("HeroLevelUpBeginEvent", ev.fields); A.on_hero_level(ev.fields) end)
   -- 0.4.0: three more of rivet_hook's 64 event callbacks (RatchetRA v0.75 uses 54, the two above make 56)
   R.subscribe("PurchaseWeaponEvent", function(ev) A.saw("PurchaseWeaponEvent", ev.fields); A.on_purchase(ev.fields) end)
-  R.subscribe("UIWeaponVendorVideoStartEvent", function(ev)
-    A.saw("UIWeaponVendorVideoStartEvent", ev.fields); A.on_vendor_weapon(ev.fields)
-  end)
+  R.subscribe("UIWeaponVendorOpenEvent", function(ev) A.saw("UIWeaponVendorOpenEvent", ev.fields); A.on_vendor_open() end)
   R.subscribe("PlayerDeathEvent", function(ev) A.saw("PlayerDeathEvent", ev.fields); A.on_player_death() end)
 end
 
@@ -744,7 +754,7 @@ end
 
 -- protocol=2;bridge=..;kit=..;release=..;state=..;seed=..;received=..;checked=..;complete=0|1;bolts=..;
 -- restored=0|1;run=..;econ=off|waiting|on|error;caps=off|waiting|on|error;levels=..;debug=on|off;
--- shop=..;shop_info=..;deaths=..[;error=..][;econ_error=..][;caps_error=..]
+-- shop=..;shop_info=..;shop_opens=..;deaths=..[;error=..][;econ_error=..][;caps_error=..]
 function ap_status()
   local S = R.state
   local fields = {
@@ -766,6 +776,7 @@ function ap_status()
     "debug=" .. (A.debug and "on" or "off"),
     "shop=" .. tostring(S and count(S.ap_shop) or 0),
     "shop_info=" .. tostring(count(A.shop_info)),
+    "shop_opens=" .. tostring(A.shop_opens),
     "deaths=" .. tostring(A.dl.deaths),
   }
   if A.gen_error then fields[#fields + 1] = "error=" .. A.gen_error:gsub("[;=]", ",") end
@@ -861,14 +872,23 @@ function ap_kill(source)
   return "ok"
 end
 
--- what buying each of Ms. Zurkon's weapons sends: list[i] = { "vendor:enforcer", "Hookshot for Alice" }
+-- what buying each of Ms. Zurkon's weapons sends, in the order her lines go:
+-- list[i] = { "vendor:enforcer", "sends Hookshot to Alice", "corson_v" (the planet whose visit opens it) }
 function ap_shop_info(list)
   local info = {}
-  for _, e in ipairs(list or {}) do
-    if type(e) == "table" and type(e[1]) == "string" and e[2] ~= nil then info[e[1]] = tostring(e[2]) end
+  for i, e in ipairs(list or {}) do
+    if type(e) == "table" and type(e[1]) == "string" and e[2] ~= nil then
+      info[e[1]] = { text = tostring(e[2]), planet = e[3], n = i }
+    end
   end
   A.shop_info = info
   return tostring(count(info))
+end
+
+-- what buying each of her weapons still for sale sends, one line each ("Enforcer: sends Hookshot to Alice")
+function ap_shop_lines()
+  if not (A.shop_on() and A.ready()) then return "" end
+  return table.concat(A.vendor_lines(), "\n")
 end
 
 -- start without the companion: RatchetRA's progress is then NOT saved between game sessions
@@ -954,7 +974,7 @@ function ap_report()
 
   section("game events", function()
     for _, class in ipairs({ "WeaponLevelUpEvent", "HeroLevelUpBeginEvent", "PurchaseWeaponEvent",
-                             "UIWeaponVendorVideoStartEvent", "PlayerDeathEvent" }) do
+                             "UIWeaponVendorOpenEvent", "PlayerDeathEvent" }) do
       local e = A.seen[class]
       add("  %s: %d seen%s", class, e and e.count or 0, e and (" (last: " .. e.last .. ")") or "")
     end

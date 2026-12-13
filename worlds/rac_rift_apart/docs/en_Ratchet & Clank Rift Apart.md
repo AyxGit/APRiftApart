@@ -75,10 +75,13 @@ have it already. With `progressive_weapons`, buying gives the weapon, and its Pr
 cap.
 
 Each weapon belongs to the visit whose story puts it on sale, for example the Enforcer and Shatterbomb in the prologue
-and the Headhunter on Ardolis. Weapons that cost more than 10,000 Bolts only ever hold items nobody needs to finish, so
-no seed makes you grind Bolts for progress. Bolts from other players help pay for them.
+and the Headhunter on Ardolis. Bolts are not part of the logic, so `shop_progression_max_price` (10,000 by default)
+says how dear a weapon may be and still hold an item someone needs to finish; dearer ones only hold items nobody
+needs. Raise it if you don't mind gathering Bolts before you can go on. Bolts from other players help pay.
 
-While you look at her weapons, the HUD says what buying each one sends and to whom.
+Each time you open her shop, the client's window lists what buying each weapon still for sale (on planets you can
+reach) sends and to whom, cheapest first; `/shop` lists it any time. The game's HUD can't show it: it holds messages
+back while her screen is open.
 
 ## DeathLink
 
@@ -128,6 +131,7 @@ name of the player who found them.
 | `weapon_xp_multiplier` | 1 | Multiplies weapon XP (1-10) |
 | `hero_xp_multiplier` | 1 | Multiplies hero XP (1-10); hero levels raise your maximum health |
 | `shop_checks` | off | Buying each of Ms. Zurkon's 16 weapons is a location (see above) |
+| `shop_progression_max_price` | 10000 | With `shop_checks`: her weapons up to this price may hold items someone needs (0-40000; `none`, `cheap`, `all`) |
 | `death_link` | off | Deaths are shared with everyone else on DeathLink |
 
 ## Is there anything I should know?
@@ -143,10 +147,9 @@ level cap holds back (it works through RatchetRA's weapon records, and until Rat
 as normal and only their level checks wait). The client's `/game` command says whether the multipliers and caps are
 active.
 
-The 0.4.0 options are new too. The purchase and death events they listen for have been watched in the game, but no
-seed has used them yet. Two parts have not been seen working: the HUD line on Ms. Zurkon's screen (it waits for the
-weapon preview event, which did not fire in the one test so far), and how DeathLink kills you (it sends Ratchet a
-deadly damage event). The client's `/game` command shows both options' state.
+The 0.4.0 options are new too. The purchase, shop and death events they listen for have been watched in the game,
+but no seed has used them yet, and how DeathLink kills you (it sends Ratchet a deadly damage event) has not been seen
+working. The client's `/game` command shows both options' state.
 
 Weapon XP items (`weapon_xp_percent`) are given the way RatchetRA gives its own XP rewards: to an Omega weapon you
 hold first, otherwise to the weapon you hold with the least XP. Whether the level shown follows at once or at the

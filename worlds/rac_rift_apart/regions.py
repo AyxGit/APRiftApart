@@ -19,8 +19,9 @@ Ratchet & Clank 3 world); without, levels never hold anything anyone needs. Neit
 reaching a level is a grind no seed should ask for.
 
 Ms. Zurkon's weapons (shop_checks) are Archipelago's own locations too. Each belongs to the visit whose story opens
-its slot (her stock is the same on every planet, so it stays for sale from then on). Only slots of 10,000 Bolts or
-less may hold an item anyone needs: the planets come in any order, so a dear slot can open before it is affordable.
+its slot (her stock is the same on every planet, so it stays for sale from then on). Only slots up to
+shop_progression_max_price Bolts may hold an item anyone needs: Bolts are not in the logic, and the planets come in any
+order, so a dear slot can open long before it is affordable.
 """
 
 from __future__ import annotations
@@ -148,7 +149,8 @@ def create_regions(world: RiftApartWorld) -> None:
             # to unlock the next), but nothing else anyone needs, so no other progress ever waits for a grind
             add_item_rule(location, lambda item: not item.advancement or (item.player == player
                                                                           and item.name in PROGRESSIVE_NAMES))
-        elif non_progression(info) or info.segment == FINALE:
+        elif (non_progression(info) or info.segment == FINALE
+              or (info.kind == "vendor" and info.price > world.options.shop_progression_max_price.value)):
             add_item_rule(location, lambda item: not item.advancement)
 
     multiworld.regions += regions.values()

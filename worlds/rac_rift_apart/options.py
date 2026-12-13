@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from Options import Choice, DeathLink, DefaultOnToggle, PerGameCommonOptions, Range, Toggle
+from Options import Choice, DeathLink, DefaultOnToggle, NamedRange, PerGameCommonOptions, Range, Toggle
 
 
 class Goal(Choice):
@@ -50,9 +50,21 @@ class ShopChecks(Toggle):
     """Buying each of Ms. Zurkon's 16 weapons the first time sends a check. She sells her own weapons, as in the
     normal game, and the weapon you buy is yours; it stays in the item pool too, so whichever comes first gives it
     (with progressive_weapons, buying gives the weapon, and its Progressive items still raise its level cap).
-    Weapons that cost more than 10,000 Bolts only ever hold items nobody needs to finish, so no seed makes you grind
-    Bolts. While you look at her weapons, the game's HUD says what buying each one sends."""
+    How dear a weapon may be and still hold an item someone needs is up to shop_progression_max_price. Each time her
+    shop opens, the client lists what buying each weapon still for sale sends (and /shop does any time)."""
     display_name = "Shop Checks"
+
+
+class ShopProgressionMaxPrice(NamedRange):
+    """With shop_checks: Ms. Zurkon's weapons that cost at most this many Bolts may hold an item someone needs to
+    finish; dearer ones only hold items nobody needs. Bolts are not part of the logic, so a high limit can ask you to
+    gather Bolts before you can go on. Her prices run from 1,250 (Enforcer, Shatterbomb) to 40,000 (Headhunter).
+    0: none of them; 40000: all of them."""
+    display_name = "Shop Progression Max Price"
+    range_start = 0
+    range_end = 40000
+    default = 10000
+    special_range_names = {"none": 0, "cheap": 10000, "all": 40000}
 
 
 class StartingWeapons(Range):
@@ -160,6 +172,7 @@ class RiftApartOptions(PerGameCommonOptions):
     armor_pods: ArmorPods
     collectibles: Collectibles
     shop_checks: ShopChecks
+    shop_progression_max_price: ShopProgressionMaxPrice
     starting_weapons: StartingWeapons
     extra_starting_coordinates: ExtraStartingCoordinates
     bolts_percent: BoltsPercent

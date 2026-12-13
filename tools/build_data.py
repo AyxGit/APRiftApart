@@ -103,9 +103,8 @@ VENDOR = {
     "weapon:blackhole_storm": ("sargasso_2", 35000),        # after protecting Morts
     "weapon:headhunter": ("ardolis_1", 40000),
 }
-# A slot this cheap may hold an item someone needs; a dearer one only items nobody needs, so no seed asks for a
-# Bolt grind (the planets come in any order, so a slot can open long before its usual price is easy to pay).
-VENDOR_PROGRESSION_MAX_PRICE = 10000
+# Which of them may hold an item someone needs is the world's option shop_progression_max_price (regions.py): the
+# planets come in any order, so a dear slot can open long before its price is easy to pay.
 
 
 def title_part(name: str) -> str:
@@ -236,7 +235,7 @@ def build(repo: Path) -> dict:
         weapon_name = re.sub(r"\s*\(restored\)$", "", items_db[key]["name"])
         locations[f"vendor:{key.split(':', 1)[1]}"] = {
             "name": f"Ms. Zurkon: {weapon_name}", "kind": "vendor", "planet": segment_ids[segment]["planet"],
-            "segment": segment, "requires": [], "progression": price <= VENDOR_PROGRESSION_MAX_PRICE,
+            "segment": segment, "requires": [], "progression": True,
             "filler_only": False, "experimental": True, "collectible": None, "weapon": key, "price": price,
         }
     vendor_db = {k for k, it in items_db.items() if it.get("vendor")}

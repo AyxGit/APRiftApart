@@ -252,10 +252,24 @@ def test_client_shop_checks_and_deathlink(world) -> None:
                                                        NetworkItem(hoverboots, fungi_at, 1, 1)]})
         await ctx.tick()
         assert "shop_info=2" in game.call("ap_status")
-        game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_PROTOSHOTGUN")
-        assert any("Enforcer: sends Hoverboots to Bob" in n for n in game.notices + game.logs)
-        game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_MRFUNGI")
-        assert any("Mr. Fungi: gives you Hoverboots" in n for n in game.notices + game.logs)
+        # her shop opens: this window lists them, cheapest first, on planets you can reach
+        game.call("ap_receive", 1, [["access:corson_v", ""], ["access:nefarious_city", ""]])
+        assert game.eval("RANDO.state.access.corson_v") is True
+        listed = []
+        from worlds.rac_rift_apart import client as client_module
+
+        class Capture:
+            def info(self, text, *args):
+                listed.append(text)
+
+        real_logger, client_module.logger = client_module.logger, Capture()
+        try:
+            game.fire("UIWeaponVendorOpenEvent")
+            await ctx.tick()
+        finally:
+            client_module.logger = real_logger
+        assert "  Enforcer: sends Hoverboots to Bob" in listed and "  Mr. Fungi: gives you Hoverboots" in listed
+        assert listed.index("  Enforcer: sends Hoverboots to Bob") < listed.index("  Mr. Fungi: gives you Hoverboots")
         # the game's scripts are loaded again (what it knew is gone): the client tells it again
         game.lua.execute("AP_BRIDGE.shop_info = {}")
         await ctx.tick()

@@ -83,7 +83,7 @@ own client) or the server's admin tools. Change the YAML to:
 | # | Do | Should happen | Note |
 |---|---|---|---|
 | C1 | Open Ms. Zurkon's shop in the prologue | Her weapon slots are open (Enforcer, Shatterbomb), not closed | |
-| C2 | Move the cursor onto each weapon and wait a few seconds | The HUD says `<weapon>: sends <item> to <player>` (or `gives you <item>`). If it never does, note that | |
+| C2 | Look at the client's window | Each time her shop opens, it lists `<weapon>: sends <item> to <player>` (or `gives you <item>`) for her weapons on planets you can reach; `/shop` lists it too | |
 | C3 | Buy the Enforcer | You get the Enforcer, `Archipelago: Ms. Zurkon's Enforcer`, and the client sends a check | |
 | C4 | Die (fall off a ledge) | The client says `DeathLink: Sending death to your friends...` once | |
 | C5 | Kill the other DeathLink player | Ratchet dies once, after respawning if he had just died. The client does **not** send that death back | |
