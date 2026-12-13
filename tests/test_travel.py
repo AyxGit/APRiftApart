@@ -111,10 +111,33 @@ def test_ship_scan_reacquires_trigger_when_city_replaces_pad():
     g.lua.execute("HARNESS.nodes[3].vars={}")
     assert "cockpit" in request(g)
     g.frame(125)
-    assert not g.h.activations
+    assert g.h.activations == 1 and not g.h.boards
     g.lua.execute("HARNESS.scene(5000)")
     g.frame(230)
-    assert g.h.activations == g.h.boards == 1 and not g.h.invalid
+    assert g.h.activations == 2 and not g.h.boards
+    g.h.hero_pos[2] = 25.5
+    g.frame(10)
+    assert g.h.boards == g.h.primes == 1 and not g.h.invalid
+
+
+def test_warp_shows_ship_before_client_can_find_boarding_volume():
+    g = setup_ship()
+    g.lua.execute("rivet.script_nodes=function() return {} end")
+    assert "Jump" in request(g)
+    g.frame(130)
+    run, ticket = int(status(g)["run"]), int(status(g)["ship_scan"])
+    assert g.call("ap_ship_nodes", SEED, run, ticket, [1], []) == "ok"
+    g.frame(150)
+    assert g.h.activations == 1 and not g.h.boards
+    assert g.call("ap_ship_nodes", SEED, run, ticket, [1], [3]) == "stale"
+    ticket = int(status(g)["ship_scan"])
+    assert g.call("ap_ship_nodes", SEED, run, ticket, [1], [3]) == "ok"
+    g.frame(150)
+    assert not status(g)["ship_scan"] and not g.h.boards
+    g.h.hero_pos[2] = 25.5
+    g.frame(120)
+    assert g.h.activations == g.h.boards == g.h.primes == 1
+    assert not g.h.invalid and not checks(g)
 
 
 def test_ship_scan_rejects_stale_replies_and_wrong_connections():
@@ -232,7 +255,7 @@ def test_sargasso_delivery_and_later_removal_preserve_started_mission():
     assert g.h.mission_state == 2 and not checks(g)
 
 
-def test_ship_command_waits_for_pad_and_only_boards_once():
+def test_ship_command_waits_for_pad_then_requires_a_jump():
     g = setup_ship()
     g.lua.execute("RANDO_TRAVEL.last_checkpoint.name='CHK_NEFCITY_START'")
     assert "Wrong" in g.call("ap_ship", "different-seed", 1)
@@ -245,7 +268,26 @@ def test_ship_command_waits_for_pad_and_only_boards_once():
     g.frame(50)
     assert g.h.activations == 1 and not g.h.boards
     g.frame(350)
+    assert not g.h.boards
+    g.h.hero_pos[2] = 25.5
+    g.frame(150)
     assert g.h.boards == 1 and g.h.primes == 1
+    assert not g.h.invalid and not checks(g)
+
+
+@pytest.mark.parametrize("change,expected", [
+    ("HARNESS.nodes[2].vars[1].value[4]=101", 0),  # missing the native prompt
+    ("HARNESS.nodes[4].vars[1].value='MIS_OTHER'", 1),  # ship present, wrong jump path
+    ("RANDO.state.ap_objectives={['MIS_INTRO/OBJ_INTRO_PASSIVE_SHIFT']=1}", 1),
+])
+def test_warp_validates_ship_and_jump_separately(change, expected):
+    g = setup_ship()
+    g.lua.execute(change)
+    assert "Jump" in request(g)
+    g.frame(240)
+    g.h.hero_pos[2] = 25.5
+    g.frame(90)
+    assert g.h.activations == expected and not g.h.boards
     assert not g.h.invalid and not checks(g)
 
 
@@ -516,7 +558,7 @@ def test_warp_after_reload_without_another_checkpoint_event():
     assert not g.h.boards
     g.lua.execute("HARNESS.hero_pos = {-99.183,24.097,-161.641}")
     g.frame(160)
-    assert g.h.boards == 1 and not g.h.invalid
+    assert g.h.activations == 1 and not g.h.boards and not g.h.invalid
 
 
 def reload_away_visit(at_title=True):
@@ -614,9 +656,43 @@ def test_ship_from_another_visit_after_city_completion():
         rivet.hero_play_as = function() error('already playing') end
     """)
     g.frame(235)
-    assert g.h.boards == 1 and g.h.activations == g.h.primes == 0
+    g.h.hero_pos[2] = 25.5
+    g.frame(120)
+    assert g.h.warps == 1 and g.h.boards == g.h.activations == g.h.primes == 0
     assert not g.eval("RANDO_HUB.state().done.sargasso_1")
     assert not checks(g)
+
+
+def test_story_unlock_during_warp_releases_ship_and_rejects_pending_scan():
+    g = setup_ship()
+    g.lua.execute("rivet.script_nodes=function() return {} end")
+    assert "Jump" in request(g)
+    g.frame(130)
+    ticket = int(status(g)["ship_scan"])
+    g.lua.execute("RANDO_HUB.state().done.nefcity_1 = 2")
+    assert g.call("ap_ship_nodes", SEED, int(status(g)["run"]), ticket, [1], [3]) == "stale"
+    g.lua.execute("HARNESS.scene(0)")
+    g.frame(200)
+    assert not status(g)["ship_scan"] and g.h.activations == g.h.boards == g.h.primes == 0
+    assert "Jump" in request(g)
+    assert g.h.warps == 2 and not checks(g)
+
+
+def test_story_unlock_disables_cached_early_jump_and_needs_no_script_nodes():
+    g = setup_ship()
+    assert "Jump" in request(g)
+    g.frame(220)
+    assert g.h.activations == 1 and not g.h.boards
+    g.lua.execute("RANDO_HUB.state().done.nefcity_1 = 2")
+    g.h.hero_pos[2] = 25.5
+    g.frame(110)
+    assert not g.h.boards
+    g.lua.execute("rivet.script_node, rivet.script_nodes, rivet.signal = nil, nil, nil")
+    assert "Jump" in request(g)
+    g.frame(330)
+    assert "Jump" in request(g)
+    assert g.h.activations == g.h.primes == 1 and g.h.warps == 3
+    assert not status(g)["ship_scan"] and not checks(g)
 
 
 @pytest.mark.parametrize("wrong_zone", [False, True])

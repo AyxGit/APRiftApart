@@ -1925,7 +1925,7 @@ do
     if not available() then return end
     local h, s = H.state(), R.state
     if not (s.access and s.access[s.current_planet]) then return end
-    if s.current_planet == CITY and (request or (not h.done.nefcity_1 and h.current == "nefcity_1")) then
+    if s.current_planet == CITY and not h.done.nefcity_1 and (request or h.current == "nefcity_1") then
       return "ship"
     elseif h.current == "scarstu_1" and not h.done.scarstu_1 and s.current_planet == "scarstu" then
       local obj = h.obj.MIS_ZURK_01_VISIT_01
@@ -1955,7 +1955,9 @@ do
         return "Wait for the current story scene to finish."
       end
     end
-    if not (rivet.script_node and rivet.script_nodes and rivet.signal) then return "Update rivet_hook for ship support." end
+    if not h.done.nefcity_1 and not (rivet.script_node and rivet.script_nodes and rivet.signal) then
+      return "Update rivet_hook for ship support."
+    end
     local ok, why = H.go(CITY, PAD, nil, false, "AP /ship")
     if not ok then return "Ship warp failed: " .. tostring(why) end
     missed_return = nil
@@ -1963,7 +1965,7 @@ do
     request = {state=s, run=run, after=A.frames + 90, expires=A.frames + 2400}
     seen = nil
     warp_until = A.frames + 300
-    return "Going to the city cockpit. The current visit remains unfinished."
+    return "Going to the city ship. Jump at the prompt to enter the cockpit."
   end
 
   local function node(id, class, inputs)
@@ -2006,6 +2008,10 @@ do
       return {check=id, group=group.component, ship=ship, trigger=trigger, menu=menu, prompt=prompt}
     end
   end
+  local function same_pad(a, b)
+    return a and b and a.group == b.group and a.trigger == b.trigger and a.menu == b.menu
+        and a.ship == b.ship and a.prompt == b.prompt
+  end
   local function boarding(id, pad)
     local enter = node(id, "OnEnterVolumeAction")
     if not actor(enter, "CINE_TRIGGER_JUMP_IN", nil, pad.trigger) then return end
@@ -2022,11 +2028,11 @@ do
     if not t.scan and A.frames >= (t.ask_after or 0) then t.scan = A.frames end
   end
   function A.ship_scan()
-    return seen and seen.scan and not seen.activated and seen.scan or ""
+    return seen and seen.scan or ""
   end
   function ap_ship_nodes(seed, run, ticket, checks, volumes)
     local t = seen
-    if not t or t.mode ~= "ship" or t.activated or not t.scan or t.scan ~= ticket
+    if not t or t.mode ~= "ship" or not t.scan or t.scan ~= ticket
         or not A.ready() or seed ~= RANDO_SEED.seed or t.state ~= R.state or R.state.run ~= run
         or t.load ~= R.loads_seen or visit() ~= "ship" or t.hero ~= rivet.hero() then return "stale" end
     t.scan, t.ask_after = nil, A.frames + 90
@@ -2040,9 +2046,12 @@ do
       return result
     end
     local groups, triggers = entries(checks, 8), entries(volumes, 512)
-    if not groups or not triggers then return "incomplete" end
+    -- The actor group can stream in before any boarding volumes.
+    if not groups or (not triggers and not (request and type(volumes) == "table" and #volumes == 0)) then
+      return "incomplete"
+    end
     t.groups, t.entries, t.index, t.pad, t.next_scan = groups, triggers, nil, nil, 0
-    A.trace("ship", "client scan", #groups, #triggers)
+    A.trace("ship", "client scan", #groups, triggers and #triggers or 0)
     return "ok"
   end
   local function find_pad(t)
@@ -2055,14 +2064,19 @@ do
       end
       if not t.pad then need_scan(t); t.next_scan = A.frames + 10; return end
     end
-    if not request and (R.state.ap_objectives or {})["MIS_INTRO/OBJ_INTRO_PASSIVE_SHIFT"] then return true end
+    return t.pad
+  end
+  local function find_entry(t)
     -- OnEnterVolumeAction has hundreds of instances. Read a small slice per frame.
     local entries = t.entries or rivet.script_nodes("OnEnterVolumeAction", 512)
     t.entries = entries
     local first = t.index or 1
     for i = first, math.min(first + 9, #entries) do
       local id = entries[i].component
-      if boarding(id, t.pad) then t.enter = id; t.entries = nil; return true end
+      if boarding(id, t.pad) then
+        t.enter, t.entries, t.scan = id, nil, nil
+        return true
+      end
     end
     t.index = first + 10
     if t.index > #entries then
@@ -2070,7 +2084,7 @@ do
       -- scan must reacquire the group as well as its boarding volumes.
       t.index, t.entries, t.pad = nil, nil, nil
       need_scan(t)
-      t.next_scan = A.frames + (request and 10 or 90)
+      t.next_scan = A.frames + (t.active_pad and 10 or 90)
     end
   end
 
@@ -2121,57 +2135,50 @@ do
   end
 
   local function ship_tick(t, x, y, z)
-    if not t.activated and not find_pad(t) then return end
-    local p = t.pad
+    local p = find_pad(t)
+    if not p then return end
+    local needs_jump = not (R.state.ap_objectives or {})["MIS_INTRO/OBJ_INTRO_PASSIVE_SHIFT"]
+    -- During a warp, show the ship as soon as the group is verified. A normal
+    -- walk-up still checks the full jump path before changing the scene.
+    if needs_jump and not t.enter and not request and not t.active_pad and not find_entry(t) then return end
     local tx, ty, tz = rivet.position(p.trigger)
     local _, base = rivet.position(p.ship)
     if not tx or not base or math.abs(ty - base - 2) > 0.35 then seen = nil; return end
     local dist = (x - tx)^2 + (z - tz)^2
     local dy = y - base
     if dist > 225 or math.abs(dy) > 5 then t.ground = nil; return end
-    local function valid()
-      local live = ship_group(p.check)
-      return live and live.group == p.group and live.trigger == p.trigger and live.menu == p.menu
-          and live.ship == p.ship and live.prompt == p.prompt
-    end
-    if not t.activated then
-      if not valid() then seen = nil; return end
-      if not H.state().done.nefcity_1 and rivet.signal(p.group, "Activate") == false then seen = nil; return end
-      t.activated = true
-      -- Epic can accept the signal but drop boarding on the activation frame.
-      -- Wait for the ship and cockpit view to settle after the pad itself loads.
-      t.board_after = A.frames + 65
-      if not H.state().done.nefcity_1 then H.state().ap_city_away = true; R.mark_changed() end
+    if not same_pad(t.active_pad, p) then
+      if not same_pad(ship_group(p.check), p) or rivet.signal(p.group, "Activate") == false then
+        seen = nil
+        return
+      end
+      t.active_pad, t.ground, request = p, nil, nil
+      H.state().ap_city_away = true
+      R.mark_changed()
       A.trace("ship", "activated city ship")
     end
     -- A level flag alone cannot put Scarstu on the native menu. Only prime this first visit
     -- when the player approaches the pad with the coordinates. Leave the city story active.
-    if not H.state().done.nefcity_1 and not t.primed and R.state.access.scarstu and A.frames >= (t.prime_after or 0) then
+    if not t.primed and R.state.access.scarstu and A.frames >= (t.prime_after or 0) then
       local d = H.playable_on("scarstu")
       if d and d.id == "scarstu_1" then
-        t.primed, t.pending = true, true
+        t.primed = true
         H.prime_one(d, "AP early ship", function(ok, why)
-          t.primed, t.pending, t.prime_after = ok, nil, A.frames + 300
+          t.primed, t.prime_after = ok, A.frames + 300
           A.trace("ship", "Scarstu", why)
         end)
       end
     end
     sargasso_offer(t)
-    if request and not t.pending and not t.offering and A.frames >= t.board_after then
-      local board = t.enter and valid() and boarding(t.enter, p)
-      if not board then seen = nil; return end
-      request, t.ground, t.cool = nil, nil, A.frames + 120
-      if rivet.signal(board, "In") ~= false then A.trace("ship", "requested native cockpit") end
-      return
-    end
-    if request or H.state().done.nefcity_1 then return end
     -- The skipped parade leaves this one objective incomplete. A normal landing needs no
     -- input shim. Require a grounded approach and a new jump for each cockpit entry.
-    if not t.enter or dist > 9 or dy < -0.2 or dy > 2.6 then t.ground = nil; return end
+    if not needs_jump then t.scan, t.ground = nil, nil; return end
+    if not t.enter and not find_entry(t) then return end
+    if dist > 9 or dy < -0.2 or dy > 2.6 then t.ground = nil; return end
     if dy < 0.28 then t.ground = A.frames; return end
     if not t.ground or A.frames - t.ground > 90 or dy < 1.1 or dist > 5 or A.frames < (t.cool or 0) then return end
     t.ground, t.cool = nil, A.frames + 120
-    local board = valid() and boarding(t.enter, p)
+    local board = same_pad(ship_group(p.check), p) and boarding(t.enter, p)
     if not board then seen = nil; return end
     if rivet.signal(board, "In") ~= false then A.trace("ship", "jump opened native cockpit") end
   end
@@ -2213,11 +2220,16 @@ do
   local function step()
     if request then
       if R.state ~= request.state or R.state.run ~= request.run or not A.ready() or A.frames > request.expires then
-        if R.state == request.state and A.frames > request.expires then item_notice("Ship menu timed out. Jump at the ship prompt.") end
+        if R.state == request.state and A.frames > request.expires then item_notice("Ship warp timed out. Try /ship again.") end
         request, seen = nil, nil
       elseif R.loading or not available() or R.state.current_planet ~= CITY or A.frames < request.after
           or not RANDO_TRAVEL or not landed_at_pad() then
         seen = nil
+        return
+      elseif H.state().done.nefcity_1 then
+        -- The story owns this ship and its boarding trigger, even if the city
+        -- finished while we were travelling. Never activate or board it here.
+        request, seen = nil, nil
         return
       end
     end

@@ -51,9 +51,11 @@ Once the hub starts, use **`/ship`** in the connected client or hold **LB + RB +
 on one XInput controller while the game has focus. On a USB DualSense hold **L1 + R1 + L2 + R2 + Create**.
 Release the buttons before repeating. The native USB shortcut works without an XInput adapter.
 
-This loads the city ship checkpoint and requests the game's own cockpit. The game can autosave.
+Both shortcuts take you to the landing pad in Nefarious City. **Jump at the ship prompt to board.**
+Before you finish the city story, the mod activates the ship at the pad. Once you finish it,
+the game handles the ship and boarding on its own. The game can autosave.
 Use it during normal gameplay outside menus, cinematics, transitions and the finale. It does not
-finish your current visit or grant coordinates. If the ship prompt appears, jump to board.
+finish your current visit or grant coordinates.
 If the city loads slowly and the mod cannot find the ship, the updated client supplies
 the missing scene information automatically. Install the matching client and Lua script together.
 On the first visit to Zurkie's, approach the weapons-check door from inside after the meeting to

@@ -89,8 +89,9 @@ After the hub starts, use `/ship` or hold LB + RB + LT + RT + Back/View together
 controller with the game in focus. On a USB DualSense hold L1 + R1 + L2 + R2 + Create.
 Release the buttons before repeating. The city checkpoint can
 autosave. Use this during ordinary play, outside cutscenes, combat, menus and the finale.
-It opens the native cockpit without granting coordinates or marking a mission complete.
-Jump at the prompt if the cockpit does not open automatically. On the first Scarstu visit the
+Both shortcuts leave you beside the city ship. Jump at the prompt to board. Until you finish
+the city story, the mod activates the ship for you. After that the game handles it normally.
+Returning to the pad does not grant coordinates or complete missions. On the first Scarstu visit the
 weapons-check door can open from inside after the meeting, before an arena win.
 The generator still expects Nefarious City to be finished first.
 

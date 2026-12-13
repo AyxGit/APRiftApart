@@ -200,7 +200,7 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
         return True
 
     def _cmd_ship(self) -> bool:
-        """Return to the city cockpit during gameplay. The game may autosave."""
+        """Return to the city ship. Jump at the prompt to board. The game may autosave."""
         status = self.ctx.game_status
         if not self.ctx.seed_text or status.get("state") != "ready" or status.get("seed") != self.ctx.seed_text:
             logger.warning("Connect the matching game and Archipelago slot before using /ship.")

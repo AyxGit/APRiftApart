@@ -155,8 +155,10 @@ an actor handle from a previous scene. The ship and boarding nodes must be ident
 
 ### Independent retest plan
 
-1. Confirm `/ship` rejects a disconnected or stale slot. Try it in the city, cancel, then jump to
-   board twice. Confirm only one cockpit opens per request. Test the controller chord separately.
+1. Confirm `/ship` rejects a disconnected or stale slot. Try both shortcuts before and after
+   completing Nefarious City. Wait at the pad and confirm one ship appears and the cockpit
+   stays closed. Jump at the prompt, cancel and jump again. Expect one entry per jump.
+   After city completion, confirm the bridge logs no ship activation or boarding signals.
 2. Travel to Scarstu. Verify Rivet, Clank, the visit and held coordinates. Check the meeting,
    approach the closed door from the pub side and leave without finishing the cup.
 3. Return by ship. Check Ratchet's model, city objective, active missions, level flags and AP receipts.
@@ -175,7 +177,7 @@ had one checked location and five receipts. It did not include the new optional 
 | Native menu to Scarstu before the city finale | Rivet landed with Clank automatically. The meeting had already played on this profile. |
 | Closed pub exit | Used debug positioning to approach from inside after the meeting. Reverse lookups could omit the door controls for tens of seconds. Following the setter's outgoing edge opened it in about 0.3 seconds on retest. |
 | `/ship` from inside the pub | Returned to the native cockpit with Ratchet. The Bazaar and post-meeting objectives were still active. The city level mask was zero. |
-| Repeat boarding | On Epic a physical USB DualSense reported L1 + R1 + L2 + R2 + Create together. Waiting 65 frames after activating the ship opened the cockpit automatically. Test normal menu cancellation separately. |
+| Repeat boarding | On Epic a physical USB DualSense reported L1 + R1 + L2 + R2 + Create together. That build opened the cockpit automatically after 65 frames. The current shortcut stops at the pad. |
 | Add Sargasso, reload scripts, remove before visiting | Available state 1 displayed Outpost L51. The bridge reversed its own offer on removal. The native menu went back to Corson V and Scarstu. |
 | Add Sargasso again and select it | The game started the mission from Available, played the introduction and reached `CHK_SARG_01_LEGACY_START_POSTCINE`. Rivet carried Clank. After a script reload, `/ship` returned Ratchet to the city without completing a visit. |
 | Remove Sargasso after starting its story, then fly to the visible row | The hub refused the visit. The original return could leave the hero falling through the unloaded level. On retest the bridge waited for the landing, returned to the city pad, detected the failed placement and retried once. Ratchet stood on the pad without intervention. The Sargasso story stayed active. |

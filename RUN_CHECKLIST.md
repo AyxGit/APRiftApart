@@ -89,7 +89,11 @@ cover only the result stated. An open box can mean a live retest is still needed
   story and side checks agreed across the bridge, client and server with automatic collection disabled.
 - [ ] Use `/story watch` for a full live playthrough. Confirm both Sargasso visits, five early objectives,
   all six side activities and the finale. Investigate any mismatch that persists across scans.
-- [x] Confirm a physical USB DualSense opens the cockpit with L1 + R1 + L2 + R2 + Create.
+- [x] Confirm a physical USB DualSense triggers the ship shortcut with L1 + R1 + L2 + R2 + Create.
+- [x] Simulate a late boarding trigger and city completion during a warp. Verify the early ship
+  waits for a jump and the mod leaves the story ship alone.
+- [ ] On Epic, repeat both shortcuts before and after finishing the city. Verify one ship,
+  no automatic entry, and a working jump prompt after canceling and reopening the cockpit.
 - [x] Capture a live Sargasso incident with `tools/stuck.py`. Read the same reference back.
 - [x] Restore the active Sargasso visit after loading through the city. Verify the client can
   recover the ship when the in-game scan returns no boarding triggers.
