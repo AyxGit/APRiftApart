@@ -1202,6 +1202,20 @@ A.frames = 0
 -- ------------------------------------------------------------------------------------------------------------
 A.shuffle_note = nil
 A.SHUFFLE_REFUSED = "Archipelago: planet shuffle stays on"
+-- RatchetRA can time out while the player is still watching the opening or idle.
+-- Wait for the actual pickup in AP. Leave the post-wrench release fallback intact.
+do
+  local H = RANDO_HUB
+  if H and H.begin_hub and H.begin_hub ~= H.ap_begin then
+    local begin_hub = H.begin_hub
+    function H.begin_hub(...)
+      local ss = H.session
+      if A.ready() and ss and ss.new_game and not ss.wrench then return false end
+      return begin_hub(...)
+    end
+    H.ap_begin = H.begin_hub
+  end
+end
 function A.lock_shuffle()
   local H = RANDO_HUB
   if not (H and H.set_shuffle) or H.ap_locked == H.set_shuffle then return end
@@ -1407,6 +1421,68 @@ do
   local CITY, PAD = "nefarious_city", "CHK_NEFCITY_SHIP"
   local POST = "OBJ_ZURK_03_PUB_POST_MEET_ZURKON_CINE"
   local seen, retry, warp_until, request = nil, 0, 0, nil
+  local missed_return
+  -- RatchetRA schedules a rejected ship trip 180 frames after PlanetChangedEvent.
+  -- On Epic that event can fire in the flight tunnel. Warping to the city start
+  -- there leaves the hero falling through empty space. Wait for an actual landing
+  -- and return to the pad. Leave story rifts and ordinary hub returns untouched.
+  if H and H.go_home and H.go_home ~= H.ap_home then
+    local go_home = H.go_home
+    function H.go_home(why, ...)
+      local s = R.state
+      local pid = s and s.current_planet
+      if not (A.ready() and H.enabled() and pid and pid ~= CITY and why == "no Coordinates for " .. pid) then
+        return go_home(why, ...)
+      end
+      local h, run, start = H.state(), s.run, H.frame
+      missed_return = nil
+      local function same_run()
+        return s == R.state and s.run == run and h == H.state() and A.ready() and H.enabled()
+      end
+      local function verify_pad()
+        if not same_run() or s.current_planet ~= CITY or H.menu or H.launch or H.expect
+            or request or H.frame - start > 2400 then return end
+        local cp = RANDO_TRAVEL and RANDO_TRAVEL.last_checkpoint
+        if not cp or cp.planet ~= CITY or R.loading or not rivet.scene_ready() or H.hero_job then
+          H.after(15, verify_pad, "AP waiting for city pad")
+          return
+        end
+        if cp.name ~= PAD then return end
+        -- The city can report the pad loaded while the hero is still falling at
+        -- the other planet's coordinates. Retry once, only on a failed return.
+        local hero = rivet.hero()
+        if not hero or hero == 0 then return end
+        local x, y, z = rivet.position(hero)
+        if y and y < -60 and (x+99)^2 + (z+162)^2 > 100^2 then
+          H.go(CITY, PAD, nil, false, "AP recover failed ship landing")
+        end
+      end
+      local function send_back()
+        if not same_run() or pid ~= s.current_planet or H.expect or H.menu or request then return end
+        local cp = RANDO_TRAVEL and RANDO_TRAVEL.last_checkpoint
+        local landed = cp and cp.planet == pid and cp.name and not cp.name:find("TRANSITION", 1, true)
+        if R.loading or not rivet.scene_ready() or not landed or (cp.frame and RANDO_TRAVEL.frame - cp.frame < H.SETTLE * 2) then
+          if H.frame - start < 5400 then
+            H.after(15, send_back, "AP waiting for landing")
+          else
+            missed_return = {state=s, run=run, planet=pid}
+            item_notice("Archipelago: use /ship to return after landing.")
+          end
+          return
+        end
+        if not H.go(CITY, PAD, nil, false, "AP locked destination") then return go_home(why) end
+        if h.current == "nefcity_1" and not h.done.nefcity_1 then
+          h.current, h.ap_city_away = nil, true
+          R.mark_changed()
+        end
+        start = H.frame
+        H.after(H.SETTLE, verify_pad, "AP verify ship landing")
+      end
+      send_back()
+      return true
+    end
+    H.ap_home = H.go_home
+  end
   local function available()
     return A.ready() and H and H.enabled() and H.started() and not R.loading and rivet.scene_ready()
         and not (H.launch or H.expect or H.ladder or H.hero_job or H.return_at)
@@ -1431,19 +1507,26 @@ do
     if request or A.frames < warp_until then return "Already travelling to the ship." end
     local h, s = H.state(), R.state
     local d = H.running()
+    local cp = RANDO_TRAVEL and (RANDO_TRAVEL.last_checkpoint or {}).name
+    local stranded = missed_return and missed_return.state == s and missed_return.run == run
+        and missed_return.planet == s.current_planet and not s.access[s.current_planet]
     if not (s.access and s.access[CITY] and s.current_planet and rivet.hero() and rivet.hero() ~= 0)
-        or h.phase == "done" or (d and (d.kind == "intro" or d.kind == "finale" or d.planet ~= s.current_planet)) then
+        or (cp and cp:find("^CHK_TRANSITION_TO_"))
+        or h.phase == "done" or (d and (d.kind == "intro" or d.kind == "finale"
+          or (d.planet ~= s.current_planet and not stranded))) then
       return "The ship is unavailable during a story transition or the finale."
     end
     for _, m in ipairs(d and d.missions or {}) do
       local obj = h.obj[m]
-      if obj and obj.s == 1 and (obj.o:find("_CINE") or obj.o:find("_SHIFT")) and obj.o ~= POST then
+      if obj and obj.s == 1 and obj.o and obj.o ~= POST and (obj.o:find("_CINE") or obj.o:find("_SHIFT")
+          or obj.o == "OBJ_SARG_01_GO_TO_SARGASSO" or obj.o == "OBJ_SARG_01_START") then
         return "Wait for the current story scene to finish."
       end
     end
     if not (rivet.script_node and rivet.script_nodes and rivet.signal) then return "Update rivet_hook for ship support." end
     local ok, why = H.go(CITY, PAD, nil, false, "AP /ship")
     if not ok then return "Ship warp failed: " .. tostring(why) end
+    missed_return = nil
     if not h.done.nefcity_1 and s.current_planet ~= CITY then h.ap_city_away = true; R.mark_changed() end
     request = {state=s, run=run, after=A.frames + 90, expires=A.frames + 2400}
     seen = nil
@@ -1464,10 +1547,16 @@ do
       end
     end
   end
-  local function actor(n, name, plug)
+  local function actor(n, name, plug, expected)
     for _, v in ipairs(n and n.vars or {}) do
       if v.type == "actors" and (not plug or v.plug_name == plug) then
-        for _, a in ipairs(v.value or {}) do if rivet.name(a) == name then return a end end
+        for _, a in ipairs(v.value or {}) do
+          -- Unrelated volumes can refer to actors unloaded by a planet transition.
+          if not expected or a == expected then
+            local ok, actual = pcall(rivet.name, a)
+            if ok and actual == name then return a end
+          end
+        end
       end
     end
   end
@@ -1487,7 +1576,7 @@ do
   end
   local function boarding(id, pad)
     local enter = node(id, "OnEnterVolumeAction")
-    if actor(enter, "CINE_TRIGGER_JUMP_IN") ~= pad.trigger then return end
+    if not actor(enter, "CINE_TRIGGER_JUMP_IN", nil, pad.trigger) then return end
     local gate = follow(enter, "CheckObjectiveStateAction")
     if not (has(gate, "MIS_INTRO") and has(gate, "OBJ_INTRO_PASSIVE_SHIFT")) then return end
     local board = follow(gate, "PassThruAction", "Complete", "In")
@@ -1513,6 +1602,52 @@ do
     end
     t.index = first + 10
     if t.index > #entries then t.index, t.entries = nil, nil; t.next_scan = A.frames + 90 end
+  end
+
+  -- On Epic the native menu lists Sargasso at Available. Let the hub start it on
+  -- selection. Only undo an unstarted offer created here, never a vanilla mission.
+  local function sargasso_offer(t)
+    local s, h, D = R.state, H.state(), RANDO_CAMPAIGN_RT
+    local mission = "MIS_SARG_01_FIRST_VISIT"
+    local want = not not s.access.sargasso
+    if h.obj[mission] then
+      if h.ap_sargasso_offer then h.ap_sargasso_offer = nil; R.mark_changed() end
+      return
+    end
+    if h.done.nefcity_1 or h.done.sargasso_1 or t.offering or t.offered == want
+        or A.frames < (t.offer_retry or 0) then return end
+    if not want and not h.ap_sargasso_offer then t.offered = false; return end
+    if want then
+      local d = H.playable_on("sargasso")
+      if not d or d.id ~= "sargasso_1" or d.missions[1] ~= mission then return end
+    end
+    if not (D and D.native_ok("query") and D.native_ok("set_state")) then return end
+    local function current()
+      return t == seen and s == R.state and h == H.state() and available()
+          and s.current_planet == CITY and h.current == "nefcity_1" and not h.done.nefcity_1
+          and not h.done.sargasso_1 and not h.obj[mission] and (not not s.access.sargasso) == want
+    end
+    t.offering, t.offer_retry = true, A.frames + 120
+    D.mission_call("query", mission, function(r)
+      t.offering = nil
+      if r.code ~= 11 or not current() then return end
+      local from, to = want and 0 or 1, want and 1 or 0
+      if r.after ~= from then
+        t.offered = want
+        if h.ap_sargasso_offer and r.after ~= 1 then h.ap_sargasso_offer = nil; R.mark_changed() end
+        return
+      end
+      if not want and not h.ap_sargasso_offer then return end
+      t.offering = true
+      D.mission_call("set_state", mission, function(result)
+        t.offering = nil
+        if result.code ~= 11 or result.before ~= from or result.after ~= to or s ~= R.state then return end
+        h.ap_sargasso_offer = want or nil
+        t.offered, t.offer_retry = want, nil
+        R.mark_changed()
+        A.trace("ship", "Sargasso offer", from, to)
+      end, to)
+    end)
   end
 
   local function ship_tick(t, x, y, z)
@@ -1548,7 +1683,8 @@ do
         end)
       end
     end
-    if request and not t.pending and A.frames >= request.after then
+    sargasso_offer(t)
+    if request and not t.pending and not t.offering and A.frames >= request.after then
       local board = t.enter and valid() and boarding(t.enter, p)
       if not board then seen = nil; return end
       request, t.ground, t.cool = nil, nil, A.frames + 120
@@ -1567,26 +1703,39 @@ do
     if rivet.signal(board, "In") ~= false then A.trace("ship", "jump opened native cockpit") end
   end
 
-  local function open_door()
-    for _, entry in ipairs(rivet.script_nodes("SimpleMoverAction", 24)) do
-      local mover = node(entry.component, "SimpleMoverAction", true)
-      local door = actor(mover, "weapons check door", "Start")
-      if door then
-        local dx, dy, dz = rivet.position(door)
-        if not dx or math.abs(dx-14) > 0.3 or math.abs(dy-513) > 0.3 or math.abs(dz-3.5) > 0.3 then return end
-        for _, edge in ipairs(mover.inputs or {}) do
-          if edge.from and edge.from.class == "SetActorAction" then
-            local set = node(edge.from.component, "SetActorAction")
-            local target = follow(set, "SimpleMoverAction")
-            if set and set.zone == mover.zone and target and target.component == mover.component and #set.outputs == 1
-                and actor(set, "weapons check door_closed") and actor(set, "weapons check door_open", "Value") then
-              if rivet.signal(set.component, "In") ~= false then A.trace("pub", "opened weapons check door") end
-              return
-            end
-          end
+  local function open_door(t)
+    -- Epic truncates reverse edges under load, sometimes returning only the two Stop
+    -- inputs. Follow the setter's outgoing edge instead. Bound the work per frame.
+    local entries = t.entries or rivet.script_nodes("SetActorAction", 256)
+    local first = t.index or 1
+    for i = first, math.min(first + 9, #entries) do
+      local set = node(entries[i].component, "SetActorAction")
+      if set and #(set.outputs or {}) == 1 and actor(set, "weapons check door_open", "Value")
+          and actor(set, "weapons check door_closed") then
+        local mover = follow(set, "SimpleMoverAction")
+        local door = actor(mover, "weapons check door", "Start")
+        if door then
+          t.entries, t.index = nil, nil
+          local dx, dy, dz = rivet.position(door)
+          if not dx or math.abs(dx-14) > 0.3 or math.abs(dy-513) > 0.3 or math.abs(dz-3.5) > 0.3 then return end
+          if rivet.signal(set.component, "In") ~= false then A.trace("pub", "opened weapons check door") end
+          return
         end
       end
     end
+    t.entries, t.index = nil, nil
+    if first + 10 <= #entries then
+      t.entries, t.index, t.next_scan = entries, first + 10, A.frames + 1
+    end
+  end
+  local function landed_at_pad()
+    if (RANDO_TRAVEL.last_checkpoint or {}).name == PAD then return true end
+    -- A second warp to the same checkpoint after script reload may not emit a
+    -- checkpoint event. Require the actual spawn point and still validate the ship.
+    local hero = rivet.hero()
+    if not hero or hero == 0 then return false end
+    local x, y, z = rivet.position(hero)
+    return x and (x+99.183)^2 + (y-24.097)^2 + (z+161.641)^2 < 0.25
   end
   local function step()
     if request then
@@ -1594,7 +1743,7 @@ do
         if R.state == request.state and A.frames > request.expires then item_notice("Ship menu timed out. Jump at the ship prompt.") end
         request, seen = nil, nil
       elseif R.loading or not available() or R.state.current_planet ~= CITY or A.frames < request.after
-          or not RANDO_TRAVEL or (RANDO_TRAVEL.last_checkpoint or {}).name ~= PAD then
+          or not RANDO_TRAVEL or not landed_at_pad() then
         seen = nil
         return
       end
@@ -1614,7 +1763,9 @@ do
       seen.next_scan = A.frames + 10
       if z < 3.5 and (x-14)^2 + (y-513)^2 + (z-3.5)^2 < 12 then
         seen.next_scan = A.frames + 60
-        open_door()
+        open_door(seen)
+      else
+        seen.entries, seen.index = nil, nil
       end
     elseif math.abs(x+104) < 20 and math.abs(y-24) < 8 and math.abs(z+159) < 20 then
       ship_tick(seen, x, y, z)

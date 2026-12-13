@@ -36,7 +36,7 @@ Archipelago Launcher first.
 ## Planet shuffle and the first weapon
 
 Planet shuffle is on for Archipelago seeds. There are **10 destinations and 14 story visits**.
-The parade can end after the wrench. Corson V, Nefarious City and Scarstu Debris Field have starting
+The AP parade skip waits for the wrench pickup, even if you idle. Corson V, Nefarious City and Scarstu Debris Field have starting
 coordinates. The generator still assumes the city is finished before other visits. **Sargasso needs its own coordinates**
 unless your slot starts with them. Viceron also needs Phantom Dash from Nefarious City and Hurlshot from Torren IV.
 
@@ -55,6 +55,13 @@ Use it during normal gameplay outside menus, cinematics, transitions and the fin
 finish your current visit or grant coordinates. If the ship prompt appears, jump to board.
 On the first visit to Zurkie's, approach the weapons-check door from inside after the meeting to
 leave before winning a challenge. See the [route and character tests](PLAYTEST.md#early-ship-test-on-epic).
+
+Before the city is finished, the bridge can show Sargasso in the cockpit when you have its
+coordinates. It waits for you to choose the destination before starting the mission. Removing
+the coordinates and reopening the cockpit hides an unstarted offer made by the bridge.
+An active story can still appear in the game's menu. If you select Sargasso without its coordinates,
+the flight can play before the hub returns you to the city pad. The game can briefly show a fall
+while the city loads. The bridge retries a failed landing once.
 
 ## Shop checks and item messages
 

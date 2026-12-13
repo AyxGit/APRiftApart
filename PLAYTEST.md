@@ -165,6 +165,29 @@ an actor handle from a previous scene. The ship and boarding nodes must be ident
    receipts with the HUD, inventory and save after reconnect. Never synthesize AP completion events
    on the live server for the purpose of declaring a playtest passed.
 
+### Installed bridge retest on Epic, December 13
+
+The 0.4.6 client and bridge reconnected to the existing private two-slot 0.4.5 world. Its server
+had one checked location and five receipts. It did not include the new optional location sets.
+
+| Test | Observed result |
+|---|---|
+| Native menu to Scarstu before the city finale | Rivet landed with Clank automatically. The meeting had already played on this profile. |
+| Closed pub exit | Used debug positioning to approach from inside after the meeting. Reverse lookups could omit the door controls for tens of seconds. Following the setter's outgoing edge opened it in about 0.3 seconds on retest. |
+| `/ship` from inside the pub | Returned to the native cockpit with Ratchet. The Bazaar and post-meeting objectives were still active. The city level mask was zero. |
+| Repeat boarding | The jump detector reopened the cockpit with assisted positioning at jump height. Tested the shortcut with simulated controller states. Physical controller input and normal menu cancellation still need a player test. |
+| Add Sargasso, reload scripts, remove before visiting | Available state 1 displayed Outpost L51. The bridge reversed its own offer on removal. The native menu went back to Corson V and Scarstu. |
+| Add Sargasso again and select it | The game started the mission from Available, played the introduction and reached `CHK_SARG_01_LEGACY_START_POSTCINE`. Rivet carried Clank. After a script reload, `/ship` returned Ratchet to the city without completing a visit. |
+| Remove Sargasso after starting its story, then fly to the visible row | The hub refused the visit. The original return could leave the hero falling through the unloaded level. On retest the bridge waited for the landing, returned to the city pad, detected the failed placement and retried once. Ratchet stood on the pad without intervention. The Sargasso story stayed active. |
+| Manual gear repairs | Repeated the Box Breaker and Enforcer add/remove cycle. General inventory went 2 → 3 → 2 and equipment went 0 → 1 → 0. The server gained no vendor checks. |
+
+These tests used the actual ship menu to choose destinations. The test harness invoked the
+game's cancel action when keyboard input was missed. No synthetic check was sent. Script
+reloads do not cover a full restart of the game or a fresh playthrough.
+The final audit was clean. The server still had one check and five receipts. The city level mask was zero.
+Repeat the locked flight after completing the city and from a different origin. Watch for a delayed
+arrival, an incorrect pilot or a second return after the first one succeeded.
+
 ## Character by story visit
 
 The AP bridge takes RatchetRA's visit plan and applies `A.VISIT_HEROES` to the seed's copy.
@@ -174,10 +197,10 @@ objective on first arrival, return and reload. A checkpoint name alone can be mi
 
 | Visit | Entry character | Epic evidence from this playtest |
 |---|---|---|
-| `corson_intro` | Ratchet | Parade tested, timeout can skip the wrench |
-| `nefcity_1` | Ratchet | Verified on return from Scarstu |
-| `sargasso_1` | Rivet | Pending |
-| `scarstu_1` | Rivet | Rivet and Clank verified after manual swap. Fresh landing pending |
+| `corson_intro` | Ratchet | Parade tested. Repeat the idle test with the new wrench guard |
+| `nefcity_1` | Ratchet | Verified on return from Scarstu and Sargasso |
+| `sargasso_1` | Rivet | Verified with Clank at the end of the arrival cinematic |
+| `scarstu_1` | Rivet | Verified with Clank on a repeat landing. First-meeting dialogue pending |
 | `savali_1` | Ratchet | Pending |
 | `blizar_1` | Rivet | Pending |
 | `torren_1` | Rivet | Pending |

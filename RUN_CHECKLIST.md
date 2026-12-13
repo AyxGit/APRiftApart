@@ -18,8 +18,10 @@ cover only the result stated. An open box can mean a live retest is still needed
   five receipts. The generated world's rules still require the city.
 - [x] Trigger the pub meeting, switch to Rivet with Clank, open the blocked exit once and fly back.
   Ratchet returned with Find Club Nefarious. Both missions stayed active. See the [visit table](PLAYTEST.md#character-by-story-visit).
-- [ ] Repeat without live assistance. Check Rivet and Clank from the landing, their dialogue, the exit
-  before an arena win and the city travel settings on return.
+- [x] Repeat on the installed bridge. Native flight from Corson V landed with Rivet and Clank.
+  With debug positioning inside the pub, the installed fix moved the closed door to its open
+  target. `/ship` returned to Ratchet in the city cockpit with the Bazaar still active and level bits zero.
+- [ ] Check dialogue on a fresh first landing and walk through the automatic exit after the meeting.
 - [ ] Complete the early Scarstu visit, finish the city and verify both stories
   after a reload. Check the Phantom Dash requirement and the player's ability to leave each planet
   before changing the generation rules.
@@ -55,9 +57,9 @@ cover only the result stated. An open box can mean a live retest is still needed
 
 - [x] Make the Burst Pistol a shuffled item. The first Progressive copy now grants it even after the parade skip.
   Automated tests cover ordinary and progressive copies. The first copy unlocks the weapon. Level checks start at 2.
-- [ ] Prevent the parade timeout from skipping the wrench. The December 13 live run logged
-  `the wrench did not come` after 5,400 frames. A local grant of the game's Wrench item restored it
-  without an AP receipt. Test idling at the parade start beyond that timeout on a fresh profile.
+- [x] Prevent the 5,400-frame parade timeout from skipping the wrench in AP. The bridge test waits
+  5,700 frames before the real pickup objective and confirms the hub still starts after release.
+- [ ] Repeat the idle test on a fresh profile. The earlier live run needed a manual Wrench grant.
 - [ ] Retest the first gun in a hosted seed. Start with zero weapons, receive one Progressive Burst Pistol,
   then reconnect. Expect one usable pistol, level 1 and no duplicate. See [the pistol test](PLAYTEST.md#burst-pistol-after-the-parade-skip).
 - [x] Change the XP cap to hold XP at the start of the capped level. The old save recorded one Progressive
@@ -117,9 +119,15 @@ cover only the result stated. An open box can mean a live retest is still needed
 - [x] Test `/repair add Sargasso`, `/repair remove Sargasso` and preview cancellation in Nefarious City.
   The live hub gained and lost the visit, the HUD announced the unlock and each apply created a backup.
   The server and client restarted with the same one check and five receipts. Sargasso stayed closed.
-- [ ] Repeat from a save with the ship available and verify the same result after a full game restart.
-- [ ] Away from a required mission, try a gadget and an unowned base weapon. Verify the wheel and inventory
-  after each change, then restore the original state. Confirm no automatic vendor checks in the server log.
+- [x] On Epic, add Sargasso, reload scripts, verify its native cockpit entry, remove the
+  coordinates before flying and verify the entry disappears. Both actions made local backups.
+- [x] Start Sargasso before the city finale and return via `/ship`. Remove its coordinates and select
+  its still-visible row. The hub rejected the flight and recovered Ratchet on the city pad with
+  the original one check and five receipts. See the [installed bridge test](PLAYTEST.md#installed-bridge-retest-on-epic-december-13).
+- [ ] Repeat after a full game restart.
+- [x] Add and remove Box Breaker and Enforcer in the city twice. The native counts returned to
+  two general items and zero weapons. The audit was clean and the server gained no vendor checks.
+- [ ] Check the wheel and inventory screens visually after each change.
 - [ ] Confirm the real HUD timing, payout and backup recovery with another player before the group run.
 
 ## Setup

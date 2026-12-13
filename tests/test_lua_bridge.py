@@ -1025,8 +1025,10 @@ def test_new_game_goes_to_the_hub_after_the_parade(game: Game) -> None:
         game.fire("ObjectiveStateChangedEvent", MissionName="MIS_INTRO", ObjectiveName=name, ObjectiveState=state)
 
     objective("OBJ_INTRO_PARADE_START_CINE", 1)
-    game.frame(40)
+    game.frame(game.eval("RANDO_HUB.TRIGGER_TIMEOUT") + 300)
     assert game.eval("RANDO.state.planet_shuffle") is True      # kept by the New Game
+    assert game.eval("RANDO_HUB.state().phase") == "pre"
+    assert not any("going to the hub" in line for line in game.logs)
     objective("OBJ_INTRO_PARADE_PICKUP_WRENCH", 2)
     objective("OBJ_INTRO_GOING_DOWN", 2)
     game.frame(2500)

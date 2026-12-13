@@ -140,6 +140,8 @@ close the shop and wait for loading and deliveries to finish. Leave the built-in
 - Covers 10 coordinate sets, Box Breaker, Glitch, Hoverboots, Map-O-Matic, Omniglove and 20 base weapons.
   Corson V, Nefarious City, Scarstu and your current destination are protected from removal. Coordinates
   change the randomizer's travel list. They cannot rewind a mission, undo a visit or bypass story prerequisites.
+  At the early city ship, close and reopen the cockpit after changing Sargasso. The bridge can hide
+  its own unstarted offer. Missions already available or started in your game can remain visible.
 - Avoid removing gear during a mission that requires it. A weapon can lose XP or upgrades when removed.
   Omega-equipped weapons are protected. There are no commands to edit abilities, restored weapons,
   armor, levels, Progressive copies, currency, or story completion.

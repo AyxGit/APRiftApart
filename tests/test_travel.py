@@ -60,8 +60,10 @@ function F.scene(base)
     link(gate,board,'Complete','In')
     link(board,n(6,'UIViewRTTLoadAction',{actors(nil,103)}))
     local mover=n(7,'SimpleMoverAction',{actors('Start',105)})
+    for i=1,25 do n(100+i,'SetActorAction') end
     link(n(8,'SetActorAction',{actors(nil,106),actors('Value',106)}),mover)
     link(n(9,'SetActorAction',{actors(nil,106),actors('Value',107)}),mover)
+    mover.inputs, mover.inputs_truncated = {}, true  -- Epic can lose both setters on reverse lookup
     F.nodes=nodes
     rivet.script_nodes = function(class) return entries[class] or {} end
     rivet.script_node = function(id) return assert(nodes[id], 'stale scene handle') end
@@ -134,7 +136,17 @@ def test_wrong_graph_or_busy_scene_does_nothing(change):
 
 def test_reacquire_scene_and_validate_cached_target_on_jump():
     g = setup_ship()
+    g.lua.execute("""
+        local name = rivet.name
+        rivet.name = function(a)
+            if a == 666 then error("no actor for handle") end
+            return name(a)
+        end
+        table.insert(HARNESS.nodes[2].vars[1].value, 1, 666)
+        HARNESS.nodes[51].vars = {{type='actors',value={666}}}
+    """)
     g.frame(35)
+    assert g.h.activations == 1
     g.lua.execute("HARNESS.nodes[4].vars[1].value='BAD_GATE'")
     g.h.hero_pos[2] = 25.5
     g.frame(3)
@@ -146,6 +158,52 @@ def test_reacquire_scene_and_validate_cached_target_on_jump():
     g.frame(3)
     assert g.h.activations == 2 and g.h.boards == 1
     assert not g.h.invalid
+
+
+def mock_sargasso(g, initial):
+    g.h.mission_state = initial
+    g.lua.execute("""
+        local D, F = RANDO_CAMPAIGN_RT, HARNESS
+        local call = D.mission_call
+        D.native_ok = function(kind) return kind=='query' or kind=='set_state' end
+        D.mission_call = function(kind, name, cb, state, ...)
+            if name~='MIS_SARG_01_FIRST_VISIT' then return call(kind,name,cb,state,...) end
+            local before = F.mission_state
+            if kind=='set_state' then F.mission_state=state else assert(kind=='query') end
+            cb({code=11,before=before,after=F.mission_state})
+        end
+    """)
+
+
+@pytest.mark.parametrize("initial", [0, 1, 2, 4])
+def test_only_undo_unstarted_sargasso_offers_created_by_bridge(initial):
+    from test_repairs import apply
+    g = setup_ship()
+    mock_sargasso(g, initial)
+    g.frame(60)
+    assert g.h.mission_state == initial
+    assert "applied" in apply(g, "add", "access:sargasso")
+    g.frame(135)
+    assert g.h.mission_state == (initial or 1)
+    assert bool(g.eval("RANDO_HUB.state().ap_sargasso_offer")) == (initial == 0)
+    assert "applied" in apply(g, "remove", "access:sargasso")
+    g.frame(135)
+    assert g.h.mission_state == initial
+    assert not g.eval("RANDO_HUB.state().ap_sargasso_offer")
+    assert not checks(g)
+
+
+def test_sargasso_delivery_and_later_removal_preserve_started_mission():
+    from test_repairs import apply
+    g = setup_ship()
+    mock_sargasso(g, 0)
+    receive(g, "access:sargasso")
+    g.frame(55)
+    assert g.h.mission_state == 1
+    g.h.mission_state = 2
+    assert "applied" in apply(g, "remove", "access:sargasso")
+    g.frame(135)
+    assert g.h.mission_state == 2 and not checks(g)
 
 
 def test_ship_command_waits_for_pad_and_only_boards_once():
@@ -161,6 +219,80 @@ def test_ship_command_waits_for_pad_and_only_boards_once():
     g.frame(350)
     assert g.h.boards == 1 and g.h.primes == 1
     assert not g.h.invalid and not checks(g)
+
+
+@pytest.mark.parametrize("arrival", ["normal", "interrupted", "falling", "other_checkpoint"])
+def test_locked_flight_returns_to_pad_only_after_landing(arrival):
+    g = setup_ship()
+    g.fire("PlanetMenuAcceptEvent", DestinationCheckpointName="CHK_SARG_GELFACTORY_LANDINGPAD",
+           InterplanetaryCheckpointName="CHK_TRANSITION_TO_SARG")
+    g.lua.execute("""
+        RANDO.state.current_planet='sargasso'
+        RANDO_HUB.on_arrival('sargasso', 'nefarious_city')
+        RANDO_TRAVEL.last_checkpoint={name='CHK_TRANSITION_TO_SARG',planet='sargasso'}
+    """)
+    g.frame(550)
+    assert not g.h.warps
+    assert "transition" in request(g)
+    assert g.eval("RANDO_HUB.state().sent_back") == 1
+    if arrival == "interrupted":
+        g.lua.execute("RANDO.state.current_planet='nefarious_city'")
+    g.lua.execute("""
+        RANDO_TRAVEL.last_checkpoint={name='CHK_SARG_GELFACTORY_LANDINGPAD',
+                                     planet='sargasso',frame=RANDO_TRAVEL.frame}
+    """)
+    g.frame(90)
+    assert not g.h.warps
+    if arrival != "interrupted":
+        assert "transition" in request(g)
+    g.frame(320)
+    if arrival == "interrupted":
+        assert not g.h.warps
+        return
+    assert g.h.warps == 1
+    g.lua.execute("""
+        RANDO.state.current_planet='nefarious_city'
+        RANDO_HUB.on_arrival('nefarious_city','sargasso')
+        rivet.hero_play_as = function() error('already playing') end
+        RANDO_TRAVEL.last_checkpoint={name='CHK_NEFCITY_SHIP',planet='nefarious_city'}
+    """)
+    if arrival != "normal":
+        g.lua.execute("HARNESS.hero_pos = {152,-491,-333}")
+    if arrival == "other_checkpoint":
+        g.lua.execute("RANDO_TRAVEL.last_checkpoint.name='CHK_NEFCITY_START'")
+    g.frame(600)
+    assert g.h.warps == (2 if arrival == "falling" else 1)
+    assert g.eval("RANDO_HUB.state().current") == "nefcity_1"
+    assert not checks(g)
+
+
+def test_transition_and_sargasso_intro_can_report_ready_while_still_in_flight():
+    g = setup_ship()
+    g.lua.execute("""
+        RANDO_TRAVEL.last_checkpoint.name = 'CHK_TRANSITION_TO_SARG'
+        RANDO.state.current_planet = 'sargasso'
+        RANDO_HUB.state().current = 'sargasso_1'
+    """)
+    assert "transition" in request(g)
+    g.lua.execute("""
+        RANDO_TRAVEL.last_checkpoint.name = 'CHK_SARG_01_LEGACY_START'
+        RANDO_HUB.state().obj.MIS_SARG_01_FIRST_VISIT = {o='OBJ_SARG_01_START',s=1}
+    """)
+    assert "story scene" in request(g)
+    assert g.h.warps == 0
+    g.lua.execute("RANDO_HUB.state().obj.MIS_SARG_01_FIRST_VISIT.s = 2")
+    assert "cockpit" in request(g)
+
+
+def test_warp_after_reload_without_another_checkpoint_event():
+    g = setup_ship()
+    g.lua.execute("RANDO_TRAVEL.last_checkpoint = nil")
+    assert "cockpit" in request(g)
+    g.frame(135)
+    assert not g.h.boards
+    g.lua.execute("HARNESS.hero_pos = {-99.183,24.097,-161.641}")
+    g.frame(160)
+    assert g.h.boards == 1 and not g.h.invalid
 
 
 def test_ship_from_another_visit_after_city_completion():
@@ -182,8 +314,11 @@ def test_ship_from_another_visit_after_city_completion():
     assert not checks(g)
 
 
-def test_pub_exit_only_from_inside_after_meeting():
+@pytest.mark.parametrize("wrong_zone", [False, True])
+def test_pub_exit_only_from_inside_after_meeting(wrong_zone):
     g = setup_ship()
+    if wrong_zone:
+        g.lua.execute("HARNESS.nodes[9].zone='unrelated'")
     g.lua.execute("""
         RANDO.state.current_planet='scarstu'
         local h=RANDO_HUB.state()
@@ -199,7 +334,7 @@ def test_pub_exit_only_from_inside_after_meeting():
     assert not g.h.opens
     g.h.hero_pos[3] = 2.7
     g.frame(145)
-    assert g.h.opens == 1 and not g.h.invalid and not checks(g)
+    assert g.h.opens == int(not wrong_zone) and not g.h.invalid and not checks(g)
     assert not g.eval("RANDO_HUB.state().done.scarstu_1")
 
 
