@@ -17,7 +17,7 @@ from .locations import LOCATION_GROUPS, LOCATION_NAME_TO_ID, LOCATIONS, SEGMENTS
 from .options import RiftApartOptions
 from .regions import create_regions, set_completion
 
-WORLD_VERSION = "0.3.0"
+WORLD_VERSION = "0.4.0"
 
 
 def launch_client(*args: str) -> None:
@@ -211,6 +211,8 @@ class RiftApartWorld(World):
             "arsenal_restored_weapons": bool(self.options.arsenal_restored_weapons),
             "armor_pods": bool(self.options.armor_pods),
             "collectibles": bool(self.options.collectibles),
+            "shop_checks": bool(self.options.shop_checks),
+            "death_link": bool(self.options.death_link),
             "weapon_level_checks": self.options.weapon_level_checks.value,
             "hero_level_checks": self.options.hero_level_checks.value,
             "progressive_weapons": self.options.progressive_weapons.value,

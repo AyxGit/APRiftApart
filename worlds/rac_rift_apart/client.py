@@ -15,6 +15,10 @@ come back with the other checks.
 
 For playtests (world 0.3.0): /debug turns the bridge's trace on (every action it takes goes to rivet.log), and /report
 saves what the bridge sees and reads from the game, with this client's side, to a file in Archipelago's logs folder.
+
+World 0.4.0: with shop_checks the client scouts Ms. Zurkon's locations and tells the game what buying each weapon
+sends (ap_shop_info); with death_link it tags its connection, sends a death when the game's count of them goes up
+(ap_status deaths=) and passes deaths from others to the game (ap_kill).
 """
 
 from __future__ import annotations
@@ -31,9 +35,9 @@ from NetUtils import ClientStatus, NetworkItem
 
 from .bridge import DEFAULT_PIPE, BridgeError, LuaError, RivetBridge, parse_status
 from .items import GAME_NAME, ITEM_ID_TO_KEY
-from .locations import LOCATION_KEY_TO_ID, LOCATIONS
+from .locations import LOCATION_ID_TO_KEY, LOCATION_KEY_TO_ID, LOCATIONS
 
-PROTOCOL = "3"
+PROTOCOL = "4"
 MULTIPLIERS = ("bolt_multiplier", "raritanium_multiplier", "weapon_xp_multiplier", "hero_xp_multiplier")
 POLL_SECONDS = 1.0
 ITEMS_PER_CALL = 20
@@ -94,6 +98,13 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
             caps = status.get("caps", "off")
             logger.info(f"Progressive weapon level caps: {CAPS_HELP.get(caps, caps)}"
                         + (f" ({status['caps_error']})" if status.get("caps_error") else ""))
+        if self.ctx.slot_data.get("shop_checks"):
+            logger.info(f"Shop checks: {status.get('shop', '0')} of Ms. Zurkon's weapons bought; the game knows what "
+                        f"{status.get('shop_info', '0')} of them send")
+        if self.ctx.slot_data.get("death_link"):
+            logger.info(f"DeathLink on: {status.get('deaths', '0')} deaths in this game session"
+                        + (f"; a death from {self.ctx.pending_kill} is waiting to be passed on" if self.ctx.pending_kill
+                           else ""))
         return True
 
     def _cmd_unsaved(self) -> bool:
@@ -148,6 +159,11 @@ class RiftApartContext(CommonContext):
         self.want_debug = False           # /debug: the bridge's trace (ap_status says whether it is on)
         self.want_report = False          # /report: asked for, answered at the next poll
         self.report_dir: str | None = None    # where reports go (default: Archipelago's logs folder)
+        self.deaths_seen: int | None = None   # the game's death count last seen (None: not looked at yet)
+        self.pending_kill: str | None = None  # a DeathLink from someone else, until the game has passed it on
+        self.want_scout = False               # shop_checks: ask the server what Ms. Zurkon's weapons send
+        self.shop_lines: list[list[str]] = [] # [location key, what buying it sends], for ap_shop_info
+        self.shop_info_sent = False
 
     # ------------------------------------------------------------------ server
     async def server_auth(self, password_requested: bool = False) -> None:
@@ -163,12 +179,43 @@ class RiftApartContext(CommonContext):
             self.sent_keys.clear()
             self.checked_total = -1
             self.goal_sent = False
+            self.deaths_seen = None
+            self.pending_kill = None
+            self.want_scout = bool(self.slot_data.get("shop_checks"))
+            self.shop_lines = []
+            self.shop_info_sent = False
             if self.slot_data.get("ratchetra_kit") and self.game_status.get("kit") and \
                     self.slot_data["ratchetra_kit"] != self.game_status["kit"]:
                 logger.warning(f"This slot was made for RatchetRA kit {self.slot_data['ratchetra_kit']}, the game "
                                f"runs kit {self.game_status['kit']}.")
         elif cmd == "PrintJSON" and args.get("type") == "ItemSend":
             self.queue_item_message(args)
+        elif cmd == "LocationInfo":
+            self.read_shop_scout(args.get("locations") or [])
+
+    def read_shop_scout(self, locations: list) -> None:
+        """What buying each of Ms. Zurkon's weapons sends, from the server's answer to our LocationScouts."""
+        lines = []
+        for entry in locations:
+            item = NetworkItem(*entry)
+            key = LOCATION_ID_TO_KEY.get(item.location)
+            if not key or not key.startswith("vendor:"):
+                continue
+            try:
+                name = self.item_names.lookup_in_slot(item.item, item.player)
+            except KeyError:
+                name = "an item"
+            if item.player == self.slot:
+                lines.append([key, f"gives you {name}"])
+            else:
+                lines.append([key, f"sends {name} to {self.player_names.get(item.player, item.player)}"])
+        if lines:
+            self.shop_lines = sorted(lines)
+            self.shop_info_sent = False
+
+    def on_deathlink(self, data: dict[str, Any]) -> None:
+        super().on_deathlink(data)
+        self.pending_kill = str(data.get("source") or "someone")
 
     def queue_item_message(self, args: dict) -> None:
         item = NetworkItem(*args["item"])
@@ -268,6 +315,8 @@ class RiftApartContext(CommonContext):
         await self.send_checks(int(status.get("checked", "0")))
         await self.give_items(int(status.get("received", "0")))
         await self.check_goal(status)
+        await self.death_link(status)
+        await self.shop(status)
         await self.show_messages()
 
     async def playtest_requests(self, status: dict[str, str]) -> None:
@@ -364,6 +413,39 @@ class RiftApartContext(CommonContext):
             self.finished_game = True
             self.goal_sent = True
             logger.info("Goal complete!")
+
+    async def death_link(self, status: dict[str, str]) -> None:
+        """DeathLink: tag the connection, send the game's new deaths, pass on the ones from others."""
+        wanted = bool(self.slot_data.get("death_link"))
+        if wanted != ("DeathLink" in self.tags):
+            await self.update_death_link(wanted)
+        if not wanted:
+            return
+        deaths = int(status.get("deaths", "0"))
+        if self.deaths_seen is None or deaths < self.deaths_seen:
+            self.deaths_seen = deaths       # first look, or the game was started again: nothing new
+        elif deaths > self.deaths_seen:
+            self.deaths_seen = deaths
+            await self.send_death(f"{self.player_names.get(self.slot, 'A player')} was defeated in Rift Apart.")
+        if self.pending_kill is not None:
+            answer = await self.game_call("ap_kill", self.pending_kill)
+            if answer == "ok":
+                self.pending_kill = None
+
+    async def shop(self, status: dict[str, str]) -> None:
+        """Shop checks: find out what buying each of Ms. Zurkon's weapons sends, and tell the game."""
+        if not self.slot_data.get("shop_checks"):
+            return
+        if self.want_scout:
+            self.want_scout = False
+            ids = [LOCATION_KEY_TO_ID[key] for key in LOCATIONS if key.startswith("vendor:")]
+            ids = [i for i in ids if i in self.server_locations]
+            if ids:
+                await self.send_msgs([{"cmd": "LocationScouts", "locations": ids, "create_as_hint": 0}])
+        # again when the game lost it (its scripts were loaded again)
+        if self.shop_lines and (not self.shop_info_sent or status.get("shop_info") == "0"):
+            await self.game_call("ap_shop_info", self.shop_lines)
+            self.shop_info_sent = True
 
     async def show_messages(self) -> None:
         for _ in range(min(MESSAGES_PER_POLL, len(self.hud_messages))):

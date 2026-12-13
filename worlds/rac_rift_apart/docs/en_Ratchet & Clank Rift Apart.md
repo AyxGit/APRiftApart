@@ -37,6 +37,7 @@ Hoverboots and the Map-O-Matic are always given at the start, along with a few r
 - 10 Spybots and 12 Lorbs (option; these only ever hold filler)
 - Weapon level-ups, from level 2 up to a level you choose, for every weapon in your slot (option)
 - Hero level-ups 2 to 20 (option; these only ever hold filler)
+- Buying each of Ms. Zurkon's 16 weapons the first time (option `shop_checks`)
 
 Weapon and hero levels are locations Archipelago adds; RatchetRA has none. Without `progressive_weapons` a weapon's
 levels only need the weapon and never hold anything anyone needs, so no seed asks you to grind.
@@ -65,6 +66,24 @@ room: the last Progressive item of a weapon then lifts every level left.
 | `progressive_weapons` alone | 99 | 3 (the armor pieces are dropped to make room) |
 | with `weapon_level_checks: up_to_level_3` | 139 | 5 (armor dropped) |
 | with `weapon_level_checks: up_to_level_5` | 179 | 6: the weapon, levels 2-5, and Omega (armor kept) |
+
+## Shop checks
+
+With `shop_checks`, Ms. Zurkon sells her own weapons as in the normal game, and buying each one the first time is a
+location. The weapon you buy is yours. It is also still in the item pool, so if its item arrives first you simply
+have it already. With `progressive_weapons`, buying gives the weapon, and its Progressive items still raise its level
+cap.
+
+Each weapon belongs to the visit whose story puts it on sale, for example the Enforcer and Shatterbomb in the prologue
+and the Headhunter on Ardolis. Weapons that cost more than 10,000 Bolts only ever hold items nobody needs to finish, so
+no seed makes you grind Bolts for progress. Bolts from other players help pay for them.
+
+While you look at her weapons, the HUD says what buying each one sends and to whom.
+
+## DeathLink
+
+With `death_link`, when Ratchet or Rivet dies, everyone else on DeathLink dies too, and the other way around. A death
+that arrives while you are respawning waits until you are back.
 
 ## Multipliers
 
@@ -108,6 +127,8 @@ name of the player who found them.
 | `raritanium_multiplier` | 1 | Multiplies Raritanium picked up (1-10) |
 | `weapon_xp_multiplier` | 1 | Multiplies weapon XP (1-10) |
 | `hero_xp_multiplier` | 1 | Multiplies hero XP (1-10); hero levels raise your maximum health |
+| `shop_checks` | off | Buying each of Ms. Zurkon's 16 weapons is a location (see above) |
+| `death_link` | off | Deaths are shared with everyone else on DeathLink |
 
 ## Is there anything I should know?
 
@@ -117,9 +138,15 @@ setup guide.
 
 The level-up events have been watched in the game: they name the weapon in a way the bridge matches, and count levels
 from 0 where the game's screens count from 1, which the bridge allows for. The rest of the 0.2.0 options rely on parts
-of the game nobody has tried through rivet_hook yet: the economy config the multipliers write, and the weapon XP the level cap holds back (it works through RatchetRA's weapon records,
-and until RatchetRA has found them, weapons level as normal and only their level checks wait). The client's `/game`
-command says whether the multipliers and caps are active.
+of the game nobody has tried through rivet_hook yet: the economy config the multipliers write, and the weapon XP the
+level cap holds back (it works through RatchetRA's weapon records, and until RatchetRA has found them, weapons level
+as normal and only their level checks wait). The client's `/game` command says whether the multipliers and caps are
+active.
+
+The 0.4.0 options are new too. The purchase and death events they listen for have been watched in the game, but no
+seed has used them yet. Two parts have not been seen working: the HUD line on Ms. Zurkon's screen (it waits for the
+weapon preview event, which did not fire in the one test so far), and how DeathLink kills you (it sends Ratchet a
+deadly damage event). The client's `/game` command shows both options' state.
 
 Weapon XP items (`weapon_xp_percent`) are given the way RatchetRA gives its own XP rewards: to an Omega weapon you
 hold first, otherwise to the weapon you hold with the least XP. Whether the level shown follows at once or at the

@@ -79,7 +79,8 @@ The client log tells you what it is waiting for. Useful commands:
 
 - Your starting items (three planets' Coordinates, Hoverboots, the Map-O-Matic and your starting weapons) arrive from
   the server just after the game starts.
-- Ms. Zurkon still sells ammo and armor, but her weapon slots are closed: weapons come from the multiworld.
+- Ms. Zurkon still sells ammo and armor. Her weapon slots are closed, because weapons come from the multiworld, unless
+  your YAML turns on `shop_checks`.
 - Each Archipelago slot gets its own RatchetRA save (named after the seed), so you can switch between slots or go back
   to normal RatchetRA. Normal RatchetRA needs the bridge file removed.
 - Items given while the game was closed are delivered the next time the client connects.

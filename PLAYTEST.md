@@ -69,6 +69,26 @@ is untouched.
 | B3 | If it crossed a level | The level check is sent (maybe only at the next kill) | |
 | B4 | `/report` | The weapons section lists `weapon XP items: 0 waiting, 1 given` | |
 
+## Session C: shop checks and DeathLink
+
+Session C needs its own seed, and DeathLink needs a second player on DeathLink (a second slot of any game, with its
+own client) or the server's admin tools. Change the YAML to:
+
+```yaml
+"Ratchet & Clank: Rift Apart":
+  shop_checks: true
+  death_link: true
+```
+
+| # | Do | Should happen | Note |
+|---|---|---|---|
+| C1 | Open Ms. Zurkon's shop in the prologue | Her weapon slots are open (Enforcer, Shatterbomb), not closed | |
+| C2 | Move the cursor onto each weapon and wait a few seconds | The HUD says `<weapon>: sends <item> to <player>` (or `gives you <item>`). If it never does, note that | |
+| C3 | Buy the Enforcer | You get the Enforcer, `Archipelago: Ms. Zurkon's Enforcer`, and the client sends a check | |
+| C4 | Die (fall off a ledge) | The client says `DeathLink: Sending death to your friends...` once | |
+| C5 | Kill the other DeathLink player | Ratchet dies once, after respawning if he had just died. The client does **not** send that death back | |
+| C6 | `/report` | The `shop checks and DeathLink` section lists the purchase, your deaths and the DeathLink kill | |
+
 ## Optional: Universal Tracker
 
 Install [Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases), open it from the Launcher and
@@ -79,8 +99,6 @@ as in logic that you couldn't reach.
 
 These need rivet_hook's `tools/rivetctl.py` (in its repository), run while the game is open:
 
-- **DeathLink:** let Ratchet die, then run `python tools/rivetctl.py event.tail 50` and save the output. The events
-  around the death show what a DeathLink would listen for.
 - **Trophies:** run `python tools/rivetctl.py event.watch SetTrophyProgressEvent on`, play until a trophy's progress
   moves (or one unlocks), then save the output of `python tools/rivetctl.py event.captures`. Note whether you had
   already unlocked that trophy on your account.

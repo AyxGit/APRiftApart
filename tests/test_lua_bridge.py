@@ -499,12 +499,12 @@ def test_report_says_what_the_bridge_saw(game: Game) -> None:
     game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=1, CurrentXP=1200)
     receive(game, "access:savali")
     report = game.call("ap_report")
-    assert report.startswith("APRiftApart bridge 0.3.0 (protocol 3)")
+    assert report.startswith("APRiftApart bridge 0.4.0 (protocol 4)")
     assert "state ready, seed " + SEED in report
     assert "WeaponLevelUpEvent: 1 seen (last: CurrentXP=1200, NewLevel=1, PrevLevel=0, WeaponName=WEAPON_ENFORCER)" \
         in report
     assert "HeroLevelUpBeginEvent: 0 seen" in report
-    assert "checked 0 RatchetRA locations and 1 level-ups; items given 1" in report
+    assert "checked 0 RatchetRA locations, 1 level-ups and 0 purchases; items given 1" in report
     assert "AAAA000000000001: BoltMultiplier=3.0 (authored 1.0)" in report
     assert "weapon records: no weapon records yet" in report
     # the last actions, oldest first
@@ -547,3 +547,141 @@ def test_debug_trace_goes_to_rivet_log(game: Game) -> None:
     count = len(game.logs)
     game.fire("HeroLevelUpBeginEvent", Level=3)
     assert not any("[debug]" in line for line in game.logs[count:])
+
+
+# ---------------------------------------------------------------------------------------------- 0.4.0: shop checks
+ENFORCER_CONFIG = float(0x9B8612453FB9E793)       # PurchaseWeaponEvent's WeaponConfig, a Lua number
+SHOP = {**OPTIONS, "shop_checks": True}
+
+
+def test_shop_checks_leave_her_shop_as_the_game_has_it() -> None:
+    game = started(Game(RATCHETRA), SHOP)
+    assert game.eval("RANDO_SEED.settings.shop") == "vanilla"
+    assert game.eval("RANDO.config.shop_close_slots") is False
+    # without them every weapon is only an Archipelago item: her slots are closed
+    off = started(Game(RATCHETRA))
+    assert off.eval("RANDO_SEED.settings.shop") == "shuffle"
+    assert off.eval("RANDO_SEED.settings.shop_weapons") == 0
+
+
+def test_purchase_is_a_check_once() -> None:
+    game = started(Game(RATCHETRA), SHOP)
+    # as the game sent it on 2026-12-12 (3.630.1.0, Epic), and RatchetRA's own lookup of the name alone
+    game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN", WeaponConfig=ENFORCER_CONFIG)
+    game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOGRENADE")
+    assert set(checks(game)) == {"vendor:enforcer", "vendor:shatterbomb"}
+    assert status(game)["shop"] == "2"
+    assert status(game)["checked"] == "2"
+    game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN", WeaponConfig=ENFORCER_CONFIG)
+    assert status(game)["checked"] == "2"
+    # her own two VendorPurchaseEvents are not counted again
+    game.fire("VendorPurchaseEvent", WeaponName="ProtoShotgun")
+    assert status(game)["checked"] == "2"
+    # the weapon you bought is yours: the bridge leaves the game's purchase alone
+    assert game.eval("RANDO.state.ap_shop['vendor:enforcer']") is True
+
+
+def test_purchase_without_shop_checks_is_nothing(game: Game) -> None:
+    game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN", WeaponConfig=ENFORCER_CONFIG)
+    assert status(game)["shop"] == "0"
+    assert not [k for k in checks(game) if k.startswith("vendor:")]
+
+
+def test_purchase_waits_for_the_restore() -> None:
+    game = Game(RATCHETRA)
+    game.call("ap_set_seed", SEED, SHOP)
+    assert game.run_until(lambda: status(game)["state"] == "restoring")
+    game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN", WeaponConfig=ENFORCER_CONFIG)
+    assert status(game)["shop"] == "0"
+    assert game.call("rando_mark_restored") == "ok"
+    game.frame(30)
+    assert "vendor:enforcer" in checks(game)
+
+
+def test_shop_checks_are_saved_and_merged() -> None:
+    game = started(Game(RATCHETRA), SHOP)
+    game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN", WeaponConfig=ENFORCER_CONFIG)
+    assert "ap_shop" in game.eval("table.concat(RANDO.MERGE_SETS or {}, ',')").split(",")
+    saved = game.eval("RANDO.state.ap_shop")
+    assert dict(saved.items()) == {"vendor:enforcer": True}
+
+
+def test_her_screen_says_what_a_purchase_sends() -> None:
+    game = started(Game(RATCHETRA), SHOP)
+    assert game.call("ap_shop_info", [["vendor:enforcer", "sends Hookshot to Alice"],
+                                      ["vendor:shatterbomb", "gives you Gold Bolt"]]) == "2"
+    assert status(game)["shop_info"] == "2"
+    before = len(game.notices)
+    game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_PROTOSHOTGUN")
+    assert any("Enforcer: sends Hookshot to Alice" in n for n in game.notices[before:]) or \
+        any("Enforcer: sends Hookshot to Alice" in line for line in game.logs)
+    # the same weapon again right away is not shown again; another one is
+    shown = len(game.notices) + len(game.logs)
+    game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_PROTOSHOTGUN")
+    assert len(game.notices) + len(game.logs) == shown
+    game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_PROTOGRENADE")
+    assert any("Shatterbomb: gives you Gold Bolt" in n for n in game.notices + game.logs)
+    # once bought, nothing more to say about it
+    game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN", WeaponConfig=ENFORCER_CONFIG)
+    game.frame(200)
+    shown = len(game.notices) + len(game.logs)
+    game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_PROTOSHOTGUN")
+    assert not any("Hookshot" in n for n in (game.notices + game.logs)[shown:])
+
+
+# ---------------------------------------------------------------------------------------------- 0.4.0: DeathLink
+def queued(game: Game) -> list[dict]:
+    return [{"name": e.name, "target": e.options.target, "amount": e.options.fields.Amount}
+            for e in game.h.queued.values()]
+
+
+def test_deaths_are_counted(game: Game) -> None:
+    assert status(game)["deaths"] == "0"
+    game.fire("PlayerDeathEvent", ClientIndex=0, CombatDeath=False, AnimatedDeath=False)
+    game.fire("PlayerDeathEvent", ClientIndex=0, CombatDeath=False, AnimatedDeath=False)
+    assert status(game)["deaths"] == "2"
+
+
+def test_deathlink_kills_the_hero_once_and_is_not_sent_back(game: Game) -> None:
+    assert game.call("ap_kill", "Alice") == "ok"
+    assert queued(game) == [{"name": "DamageRequest", "target": 1, "amount": game.eval("AP_BRIDGE.KILL_AMOUNT")}]
+    assert any("Alice" in n for n in game.notices + game.logs)
+    # the death that follows is not one of yours
+    game.frame(30)
+    game.fire("PlayerDeathEvent", ClientIndex=0)
+    assert status(game)["deaths"] == "0"
+    # a later one is
+    game.frame(game.eval("AP_BRIDGE.DEATHLINK_GRACE") + 1)
+    game.fire("PlayerDeathEvent", ClientIndex=0)
+    assert status(game)["deaths"] == "1"
+
+
+def test_deathlink_waits_while_the_hero_respawns(game: Game) -> None:
+    game.fire("PlayerDeathEvent", ClientIndex=0)
+    assert game.call("ap_kill", "Alice") == "wait:respawning"
+    assert queued(game) == []
+    game.frame(game.eval("AP_BRIDGE.RESPAWN_FRAMES"))
+    assert game.call("ap_kill", "Alice") == "ok"
+
+
+def test_deathlink_waits_for_the_restore_and_a_refusal() -> None:
+    fresh = Game(RATCHETRA)
+    assert fresh.call("ap_kill", "Alice") == "wait:not ready"
+    game = started(Game(RATCHETRA))
+    game.lua.execute("HARNESS.queue_refused = 'not a numeric field: Amount'")
+    assert game.call("ap_kill", "Alice").startswith("wait:")
+    assert "not a numeric field" in game.call("ap_report")
+    game.lua.execute("HARNESS.queue_refused = nil")
+    assert game.call("ap_kill", "Alice") == "ok"
+
+
+def test_report_shows_shop_and_deathlink() -> None:
+    game = started(Game(RATCHETRA), SHOP)
+    game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN", WeaponConfig=ENFORCER_CONFIG)
+    game.fire("PlayerDeathEvent", ClientIndex=0)
+    report = game.call("ap_report")
+    assert "== shop checks and DeathLink" in report
+    assert "shop checks on, shop_close_slots false; bought vendor:enforcer" in report
+    assert "deaths 1; DeathLink kills 0" in report
+    assert "PurchaseWeaponEvent: 1 seen" in report
+    assert "PlayerDeathEvent: 1 seen" in report

@@ -26,13 +26,15 @@ class LocationInfo(NamedTuple):
     progression: bool   # RatchetRA allows an item the seed needs here
     filler_only: bool   # RatchetRA only ever puts currency here
     collectible: str | None
-    weapon: str | None = None   # weapon_level: the weapon, e.g. "weapon:enforcer"
+    weapon: str | None = None   # weapon_level / vendor: the weapon, e.g. "weapon:enforcer"
     level: int = 0              # weapon_level / hero_level: the level reached
+    price: int = 0              # vendor: what Ms. Zurkon asks for it, in Bolts
 
 
 LOCATIONS: dict[str, LocationInfo] = {
     key: LocationInfo(key, v["name"], v["id"], v["kind"], v["planet"], v["segment"], tuple(v["requires"]),
-                      v["progression"], v["filler_only"], v["collectible"], v.get("weapon"), v.get("level", 0))
+                      v["progression"], v["filler_only"], v["collectible"], v.get("weapon"), v.get("level", 0),
+                      v.get("price", 0))
     for key, v in data.LOCATIONS.items()
 }
 LOCATION_NAME_TO_ID: dict[str, int] = {info.name: info.id for info in LOCATIONS.values()}
@@ -73,6 +75,8 @@ def included(world: RiftApartWorld, info: LocationInfo) -> bool:
         return info.level <= world.options.hero_level_checks.value + 1
     if info.kind == "armor_source":
         return bool(world.options.armor_pods)
+    if info.kind == "vendor":
+        return bool(world.options.shop_checks)
     if info.kind == "collectible":
         # CraiggerBears have no event bound in RatchetRA at all, so they are never locations
         return bool(world.options.collectibles) and info.collectible in ("spybot", "lorb")
@@ -109,6 +113,7 @@ LOCATION_GROUPS: dict[str, set[str]] = {
     "Lorbs": {i.name for i in LOCATIONS.values() if i.collectible == "lorb"},
     "Weapon Levels": {i.name for i in LOCATIONS.values() if i.kind == "weapon_level"},
     "Hero Levels": {i.name for i in LOCATIONS.values() if i.kind == "hero_level"},
+    "Ms. Zurkon": {i.name for i in LOCATIONS.values() if i.kind == "vendor"},
 }
 for _pid, _pname in data.PLANET_NAMES.items():
     _names = {i.name for i in LOCATIONS.values() if i.planet == _pid}

@@ -193,10 +193,10 @@ def test_client_debug_and_report(world, tmp_path) -> None:
         reports = list(tmp_path.glob("RiftApart_report_*.txt"))
         assert len(reports) == 1
         text = reports[0].read_text(encoding="utf-8")
-        assert text.startswith("Ratchet & Clank: Rift Apart client 0.3.0 (protocol 3)")
+        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.0 (protocol 4)")
         assert "server not connected" in text
         assert "slot options: " in text and "bolt_multiplier=2" in text
-        assert "APRiftApart bridge 0.3.0 (protocol 3)" in text
+        assert "APRiftApart bridge 0.4.0 (protocol 4)" in text
         assert "state waiting" in text
         assert not ctx.want_report
 
@@ -212,6 +212,95 @@ def test_client_debug_and_report(world, tmp_path) -> None:
         await ctx.tick()
         assert "debug=off" in game.call("ap_status")
         assert commands("/debug sideways") is False
+        await ctx.shutdown()
+
+    asyncio.run(run())
+
+
+def test_client_shop_checks_and_deathlink(world) -> None:
+    """World 0.4.0: Ms. Zurkon's purchases are checks, the HUD learns what each sends; deaths go both ways."""
+    async def run() -> None:
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        NetworkItem = ctx.network_item
+        ctx.update_data_package({"games": {ctx.game: world.RiftApartWorld.get_data_package_data()}})
+        ctx.slot_data.update(shop_checks=True, death_link=True)
+        ctx.want_scout = True                               # what a Connected packet with shop_checks does
+        deaths_sent = []
+
+        async def send_death(text: str = "") -> None:     # CommonContext's needs a live server
+            deaths_sent.append(text)
+
+        ctx.send_death = send_death
+        await ctx.tick()
+        game.frame(5)
+        game.call("rando_mark_restored")
+        await ctx.tick()
+        assert "DeathLink" in ctx.tags
+        assert game.eval("RANDO_SEED.settings.shop") == "vanilla"
+
+        # the client asks the server what buying each of her weapons sends, once
+        scouts = [m for m in ctx.sent_messages if m.get("cmd") == "LocationScouts"]
+        assert len(scouts) == 1 and scouts[0]["create_as_hint"] == 0
+        vendor_ids = {world.locations.LOCATION_KEY_TO_ID[k] for k in world.locations.LOCATIONS
+                      if k.startswith("vendor:")}
+        assert set(scouts[0]["locations"]) == vendor_ids and len(vendor_ids) == 16
+        enforcer_at = world.locations.LOCATION_KEY_TO_ID["vendor:enforcer"]
+        fungi_at = world.locations.LOCATION_KEY_TO_ID["vendor:mr_fungi"]
+        hoverboots, = ids(world, "Hoverboots")
+        ctx.on_package("LocationInfo", {"locations": [NetworkItem(hoverboots, enforcer_at, 2, 1),
+                                                       NetworkItem(hoverboots, fungi_at, 1, 1)]})
+        await ctx.tick()
+        assert "shop_info=2" in game.call("ap_status")
+        game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_PROTOSHOTGUN")
+        assert any("Enforcer: sends Hoverboots to Bob" in n for n in game.notices + game.logs)
+        game.fire("UIWeaponVendorVideoStartEvent", WeaponName="WEAPON_MRFUNGI")
+        assert any("Mr. Fungi: gives you Hoverboots" in n for n in game.notices + game.logs)
+        # the game's scripts are loaded again (what it knew is gone): the client tells it again
+        game.lua.execute("AP_BRIDGE.shop_info = {}")
+        await ctx.tick()
+        assert "shop_info=2" in game.call("ap_status")
+
+        # buying is a check
+        game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN")
+        await ctx.tick()
+        assert enforcer_at in ctx.sent_checks
+
+        # a death in the game goes to the others, once
+        game.fire("PlayerDeathEvent", ClientIndex=0)
+        await ctx.tick()
+        assert deaths_sent == ["Me was defeated in Rift Apart."]
+        await ctx.tick()
+        assert len(deaths_sent) == 1
+
+        # someone else's waits out the respawn, then kills the hero; that death is not sent back
+        ctx.on_deathlink({"time": 1.0, "source": "Bob", "cause": "Bob fell"})
+        await ctx.tick()
+        assert ctx.pending_kill == "Bob"
+        game.frame(game.eval("AP_BRIDGE.RESPAWN_FRAMES"))
+        await ctx.tick()
+        assert ctx.pending_kill is None
+        assert [e.name for e in game.h.queued.values()] == ["DamageRequest"]
+        game.frame(10)
+        game.fire("PlayerDeathEvent", ClientIndex=0)
+        await ctx.tick()
+        assert len(deaths_sent) == 1
+        await ctx.shutdown()
+
+    asyncio.run(run())
+
+
+def test_client_without_deathlink_leaves_deaths_alone(world) -> None:
+    async def run() -> None:
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        await ctx.tick()
+        game.frame(5)
+        game.call("rando_mark_restored")
+        game.fire("PlayerDeathEvent", ClientIndex=0)
+        await ctx.tick()
+        assert "DeathLink" not in ctx.tags
+        assert not [m for m in ctx.sent_messages if m.get("cmd") in ("Bounce", "LocationScouts")]
         await ctx.shutdown()
 
     asyncio.run(run())

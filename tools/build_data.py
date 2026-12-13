@@ -79,6 +79,34 @@ FILLER = [
 WEAPON_MAX_LEVEL = 5            # without Omega; Omega weapons go on to 10, which are not locations
 HERO_MAX_LEVEL = 20             # the game's normal-mode cap (HeroLevelConfig.NormalModeLevelCap) is not known yet
 
+# Ms. Zurkon's weapons (option shop_checks): buying each one the first time is a location, Archipelago's own. Each
+# slot opens at a point of the story (its VendorConfig slot's MissionShow/MissionUnlock, which rivet_hook cannot read:
+# it skips arrays of structs). The visit whose story opens it, and its price in Bolts, from Gamepressure's weapon list
+# (https://www.gamepressure.com/ratchet-clank-rift-apart/list-of-all-weapons/z5e961); in the game on 2026-12-12 the
+# Shatterbomb and Mr. Fungi were for sale and the Negatron Collider locked on the first Nefarious City visit, as it
+# says. The Shatterbomb's slot is one RatchetRA closes in its own seeds; the game's own vendor sells it.
+VENDOR = {
+    "weapon:enforcer": ("corson_intro", 1250),
+    "weapon:shatterbomb": ("corson_intro", 1250),
+    "weapon:mr_fungi": ("nefcity_1", 3000),
+    "weapon:negatron_collider": ("nefcity_1", 5000),        # later on the visit, "while following the Phantom"
+    "weapon:topiary_sprinkler": ("sargasso_1", 4000),
+    "weapon:ricochet": ("sargasso_1", 6500),                # after rescuing Morts at the factory
+    "weapon:lightning_rod": ("scarstu_1", 8000),
+    "weapon:drillhound": ("scarstu_1", 10000),              # after Francois in the arena
+    "weapon:void_repulser": ("savali_1", 17500),            # end of the first visit
+    "weapon:glove_of_doom": ("torren_1", 22500),
+    "weapon:buzz_blades": ("torren_1", 27500),
+    "weapon:cold_snap": ("cordelion_1", 20000),
+    "weapon:bombardier": ("scarstu_2", 25000),              # after Dr. Nefarious
+    "weapon:warmonger": ("scarstu_2", 30000),
+    "weapon:blackhole_storm": ("sargasso_2", 35000),        # after protecting Morts
+    "weapon:headhunter": ("ardolis_1", 40000),
+}
+# A slot this cheap may hold an item someone needs; a dearer one only items nobody needs, so no seed asks for a
+# Bolt grind (the planets come in any order, so a slot can open long before its usual price is easy to pay).
+VENDOR_PROGRESSION_MAX_PRICE = 10000
+
 
 def title_part(name: str) -> str:
     """'Carbonox Advanced helmet' -> 'Carbonox Advanced Helmet'."""
@@ -196,6 +224,24 @@ def build(repo: Path) -> dict:
             "name": f"Hero Level {level}", "kind": "hero_level", "planet": None, "segment": None, "requires": [],
             "progression": False, "filler_only": True, "experimental": True, "collectible": None, "level": level,
         }
+
+    # ---------------------------------------------------------------- Ms. Zurkon's weapons (Archipelago only)
+    segment_ids = {seg["id"]: seg for seg in segments}
+    for key, (segment, price) in VENDOR.items():
+        if key not in items_db or segment not in segment_ids:
+            raise SystemExit(f"VENDOR: {key} or its visit {segment} is not in this RatchetRA version")
+        known = items_db[key].get("price")
+        if known is not None and int(known) != price:
+            raise SystemExit(f"VENDOR: {key} costs {known} in RatchetRA's data, {price} here")
+        weapon_name = re.sub(r"\s*\(restored\)$", "", items_db[key]["name"])
+        locations[f"vendor:{key.split(':', 1)[1]}"] = {
+            "name": f"Ms. Zurkon: {weapon_name}", "kind": "vendor", "planet": segment_ids[segment]["planet"],
+            "segment": segment, "requires": [], "progression": price <= VENDOR_PROGRESSION_MAX_PRICE,
+            "filler_only": False, "experimental": True, "collectible": None, "weapon": key, "price": price,
+        }
+    vendor_db = {k for k, it in items_db.items() if it.get("vendor")}
+    if not vendor_db <= set(VENDOR):
+        raise SystemExit(f"VENDOR lacks RatchetRA's vendor weapons {sorted(vendor_db - set(VENDOR))}")
 
     # ---------------------------------------------------------------- items
     items = {}

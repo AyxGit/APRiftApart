@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from Options import Choice, DefaultOnToggle, PerGameCommonOptions, Range, Toggle
+from Options import Choice, DeathLink, DefaultOnToggle, PerGameCommonOptions, Range, Toggle
 
 
 class Goal(Choice):
@@ -44,6 +44,15 @@ class Collectibles(DefaultOnToggle):
     """The 10 Spybots and 12 Lorbs send checks. RatchetRA has not confirmed their pickup events in the game yet, so
     these locations only ever hold filler."""
     display_name = "Spybots and Lorbs"
+
+
+class ShopChecks(Toggle):
+    """Buying each of Ms. Zurkon's 16 weapons the first time sends a check. She sells her own weapons, as in the
+    normal game, and the weapon you buy is yours; it stays in the item pool too, so whichever comes first gives it
+    (with progressive_weapons, buying gives the weapon, and its Progressive items still raise its level cap).
+    Weapons that cost more than 10,000 Bolts only ever hold items nobody needs to finish, so no seed makes you grind
+    Bolts. While you look at her weapons, the game's HUD says what buying each one sends."""
+    display_name = "Shop Checks"
 
 
 class StartingWeapons(Range):
@@ -150,6 +159,7 @@ class RiftApartOptions(PerGameCommonOptions):
     arsenal_restored_weapons: ArsenalRestoredWeapons
     armor_pods: ArmorPods
     collectibles: Collectibles
+    shop_checks: ShopChecks
     starting_weapons: StartingWeapons
     extra_starting_coordinates: ExtraStartingCoordinates
     bolts_percent: BoltsPercent
@@ -161,3 +171,4 @@ class RiftApartOptions(PerGameCommonOptions):
     raritanium_multiplier: RaritaniumMultiplier
     weapon_xp_multiplier: WeaponXPMultiplier
     hero_xp_multiplier: HeroXPMultiplier
+    death_link: DeathLink

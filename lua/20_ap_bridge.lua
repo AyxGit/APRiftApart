@@ -27,14 +27,19 @@
 --   * 0.3.0: weapon XP items ("filler:xp:<amount>"), given through RatchetRA's own weapon XP rewards.
 --   * 0.3.0: diagnostics for playtests. The bridge counts the game events it uses and keeps its last actions;
 --     ap_report returns all of it with what it reads from the game, ap_debug writes every action to rivet.log.
+--   * 0.4.0: shop checks. With the slot's shop_checks, Ms. Zurkon sells her own weapons (RatchetRA's shop is left as
+--     the game has it) and the first purchase of each is a check of Archipelago's own ("vendor:enforcer"). While you
+--     look at her weapons, the HUD says what buying each one sends (the client finds out: ap_shop_info).
+--   * 0.4.0: DeathLink. Your deaths are counted for the client (ap_status deaths=), and ap_kill sends the hero a deadly
+--     DamageRequest when someone else's death arrives. See "DeathLink" below.
 --
 -- The client talks to this file through rivet_hook's pipe bridge ([bridge] enabled = true in rivet.toml) with
 -- script.exec. Every function the client calls starts with ap_ and returns a string.
 
 AP_BRIDGE = AP_BRIDGE or {}
 local A = AP_BRIDGE
-A.VERSION = "0.3.0"
-A.PROTOCOL = 3
+A.VERSION = "0.4.0"
+A.PROTOCOL = 4
 A.WRITTEN_FOR_KIT = "10.0.39"       -- RatchetRA v0.75
 
 local function log(...) pcall(rivet.log, "[ap]", ...) end
@@ -111,14 +116,23 @@ function A.forced_settings()
     side_locations = true,
     include_arsenal_restored = o.arsenal_restored_weapons == true,
     omega_weapons = o.omega_weapons ~= false,
-    shop = "shuffle",
-    shop_weapons = 0,                   -- every weapon is an Archipelago item: Ms. Zurkon's weapon slots are closed
+    -- every weapon is an Archipelago item: Ms. Zurkon's weapon slots are closed, unless her purchases are checks
+    -- (shop_checks): then she sells her own weapons, as in the normal game (see A.apply_shop_settings)
+    shop = o.shop_checks == true and "vanilla" or "shuffle",
+    shop_weapons = 0,
     shop_bonus = false,
     weapon_xp = false,
     start_omega = 0,
     omega_early = false,
     exclude = "",
   }
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- RatchetRA's runtime also closes any slot whose weapon its own seed gives elsewhere (in a vanilla shop, the
+-- Shatterbomb's): with shop checks every slot stays open. 04_rando_settings.lua's own value is kept otherwise.
+function A.apply_shop_settings()
+  if (A.options or {}).shop_checks == true and R.config then R.config.shop_close_slots = false end
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -245,7 +259,7 @@ end
 A.WEAPON_LEVEL_MAX = 10          -- Omega weapons go to 10; the world only has locations up to 5
 A.HERO_LEVEL_MAX = 100
 A.early_events = {}              -- level-ups seen before the save was restored: handled once it is
-for _, set in ipairs({ "ap_levels", "ap_progressive" }) do
+for _, set in ipairs({ "ap_levels", "ap_progressive", "ap_shop" }) do
   local known = false
   for _, name in ipairs(R.MERGE_SETS or {}) do if name == set then known = true end end
   if R.MERGE_SETS and not known then table.insert(R.MERGE_SETS, set) end
@@ -255,10 +269,12 @@ local function norm(text)
   text = tostring(text or ""):lower():gsub("^weapon_", ""):gsub("^wpn_", "")
   return (text:gsub("[^%a%d]", ""))
 end
--- the weapon a level-up event names ("WEAPON_ENFORCER", "Enforcer", ...): RatchetRA's own purchase lookup first
-function A.weapon_key(name)
+-- the weapon an event names ("WEAPON_PROTOSHOTGUN", "ProtoShotgun", "Enforcer", ...; a purchase also gives the
+-- weapon's config id): RatchetRA's own purchase lookup first
+function A.weapon_key(name, config)
+  if type(name) == "table" then name = name.value or name.name end     -- a name as event.captures shows it
   if RANDO_SHOP and RANDO_SHOP.weapon_of_purchase then
-    local ok, key = pcall(RANDO_SHOP.weapon_of_purchase, name)
+    local ok, key = pcall(RANDO_SHOP.weapon_of_purchase, name, config)
     if ok and key then return key end
   end
   local n = norm(name)
@@ -439,9 +455,102 @@ function A.on_hero_level(fields)
   return A.record_levels("herolevel:", math.min(level, A.HERO_LEVEL_MAX), "Hero")
 end
 
+-- ------------------------------------------------------------------------------------------------------------
+-- Ms. Zurkon's weapons (world 0.4.0, option shop_checks): the first purchase of each is a check of Archipelago's
+-- own, "vendor:<weapon>", in R.state.ap_shop (saved and merged like ap_levels). Her shop is left as the game has it
+-- (A.forced_settings, A.apply_shop_settings): she sells her own weapons, and the one you buy is yours.
+-- Seen in the game (3.630.1.0, Epic): buying the Enforcer sent PurchaseWeaponEvent once (WeaponName
+-- "WEAPON_PROTOSHOTGUN", WeaponConfig its config id) and VendorPurchaseEvent twice ("ProtoShotgun", one to each of her
+-- two actors), so PurchaseWeaponEvent is the one counted.
+-- ------------------------------------------------------------------------------------------------------------
+A.shop_info = {}                 -- "vendor:enforcer" -> what buying it sends, from the client (ap_shop_info)
+A.HOVER_REPEAT = 120             -- frames before the same weapon's line is shown again (about 2 s)
+function A.shop_on()
+  return RANDO_SEED ~= nil and RANDO_SEED.ap ~= nil and (A.options or {}).shop_checks == true
+end
+
+function A.on_purchase(fields)
+  fields = fields or {}
+  if not A.shop_on() then return 0 end
+  local key = A.weapon_key(fields.WeaponName, fields.WeaponConfig)
+  if not key then
+    log("purchase of an unknown weapon:", tostring(fields.WeaponName))
+    return 0
+  end
+  if not A.ready() then
+    A.early_events[#A.early_events + 1] = { "shop", fields }
+    return 0
+  end
+  local S = R.state
+  S.ap_shop = S.ap_shop or {}
+  local lid = "vendor:" .. key:sub(8)
+  if S.ap_shop[lid] then return 0 end
+  S.ap_shop[lid] = true
+  R.mark_changed()
+  local label = A.weapon_label(key)
+  A.trace("shop check", lid)
+  R.history(string.format("bought the %s from Ms. Zurkon: checked for Archipelago", label))
+  R.say("Archipelago: Ms. Zurkon's " .. label, { type = "corner", duration = 3 })
+  return 1
+end
+
+-- her screen shows a weapon (its preview video starts): the HUD says what buying it sends
+function A.on_vendor_weapon(fields)
+  if not (A.shop_on() and A.ready()) then return end
+  local key = A.weapon_key((fields or {}).WeaponName)
+  if not key then return end
+  local lid = "vendor:" .. key:sub(8)
+  local text = A.shop_info[lid]
+  if not text or (R.state.ap_shop and R.state.ap_shop[lid]) then return end
+  if A.hover_lid == lid and A.frames - (A.hover_at or 0) < A.HOVER_REPEAT then return end
+  A.hover_lid, A.hover_at = lid, A.frames
+  R.say(A.weapon_label(key) .. ": " .. text, { type = "corner", duration = 4 })
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- DeathLink (world 0.4.0, option death_link; the client tags its connection and talks to the server)
+-- ------------------------------------------------------------------------------------------------------------
+-- Your deaths: PlayerDeathEvent (seen in the game: one per death, sent by the hero), counted in A.dl.deaths for the
+-- client (ap_status deaths=). Someone else's: the client calls ap_kill, which sends the hero a DamageRequest far
+-- above any health (rivet.queue_event). The death that follows is not counted, so it is not sent back.
+-- NOT VERIFIED IN THE GAME YET: that the hero dies of that DamageRequest.
+A.DEATHLINK_GRACE = 600          -- frames after a DeathLink kill whose death is not sent back (about 10 s)
+A.RESPAWN_FRAMES = 600           -- frames after a death before a DeathLink kill is tried (the respawn)
+A.KILL_EVENT = "DamageRequest"
+A.KILL_AMOUNT = 1000000
+A.dl = { deaths = 0, kills = 0, absorbed = 0, last_death = nil, grace_until = -1, error = nil }
+
+function A.on_player_death()
+  local d = A.dl
+  d.last_death = A.frames
+  if A.frames <= d.grace_until then
+    d.absorbed = d.absorbed + 1
+    A.trace("death from DeathLink: not sent back")
+    return
+  end
+  d.deaths = d.deaths + 1
+  A.trace("death", d.deaths)
+end
+
+function A.kill_hero()
+  local hero = rivet.hero and rivet.hero()
+  if not hero then return false, "no hero" end
+  if not rawget(rivet, "queue_event") then return false, "this rivet_hook cannot queue events" end
+  local ok, res = pcall(rivet.queue_event, A.KILL_EVENT, { target = hero, fields = { Amount = A.KILL_AMOUNT } })
+  if not ok then return false, tostring(res) end
+  if not res then return false, "the event was not queued" end
+  return true
+end
+
 if R.subscribe then
   R.subscribe("WeaponLevelUpEvent", function(ev) A.saw("WeaponLevelUpEvent", ev.fields); A.on_weapon_level(ev.fields) end)
   R.subscribe("HeroLevelUpBeginEvent", function(ev) A.saw("HeroLevelUpBeginEvent", ev.fields); A.on_hero_level(ev.fields) end)
+  -- 0.4.0: three more of rivet_hook's 64 event callbacks (RatchetRA v0.75 uses 54, the two above make 56)
+  R.subscribe("PurchaseWeaponEvent", function(ev) A.saw("PurchaseWeaponEvent", ev.fields); A.on_purchase(ev.fields) end)
+  R.subscribe("UIWeaponVendorVideoStartEvent", function(ev)
+    A.saw("UIWeaponVendorVideoStartEvent", ev.fields); A.on_vendor_weapon(ev.fields)
+  end)
+  R.subscribe("PlayerDeathEvent", function(ev) A.saw("PlayerDeathEvent", ev.fields); A.on_player_death() end)
 end
 
 -- a Progressive item arrives (A.deliver)
@@ -599,7 +708,9 @@ function A.tick()
     local early = A.early_events
     A.early_events = {}
     for _, e in ipairs(early) do
-      if e[1] == "weapon" then A.on_weapon_level(e[2]) else A.on_hero_level(e[2]) end
+      if e[1] == "weapon" then A.on_weapon_level(e[2])
+      elseif e[1] == "shop" then A.on_purchase(e[2])
+      else A.on_hero_level(e[2]) end
     end
   end
   local ok, err = pcall(A.cap_pass)
@@ -632,8 +743,8 @@ function A.state_name()
 end
 
 -- protocol=2;bridge=..;kit=..;release=..;state=..;seed=..;received=..;checked=..;complete=0|1;bolts=..;
--- restored=0|1;run=..;econ=off|waiting|on|error;caps=off|waiting|on|error;levels=..;debug=on|off[;error=..]
--- [;econ_error=..][;caps_error=..]
+-- restored=0|1;run=..;econ=off|waiting|on|error;caps=off|waiting|on|error;levels=..;debug=on|off;
+-- shop=..;shop_info=..;deaths=..[;error=..][;econ_error=..][;caps_error=..]
 function ap_status()
   local S = R.state
   local fields = {
@@ -644,7 +755,7 @@ function ap_status()
     "state=" .. A.state_name(),
     "seed=" .. tostring(RANDO_SEED and RANDO_SEED.seed or ""),
     "received=" .. tostring(S and S.ap_received or 0),
-    "checked=" .. tostring(S and (count(S.collected) + count(S.ap_levels)) or 0),
+    "checked=" .. tostring(S and (count(S.collected) + count(S.ap_levels) + count(S.ap_shop)) or 0),
     "complete=" .. ((S and S.campaign_complete) and "1" or "0"),
     "bolts=" .. tostring(S and R.bolts_collected() or 0),
     "restored=" .. (R.restored and "1" or "0"),
@@ -653,6 +764,9 @@ function ap_status()
     "caps=" .. A.caps_state(),
     "levels=" .. tostring(S and count(S.ap_levels) or 0),
     "debug=" .. (A.debug and "on" or "off"),
+    "shop=" .. tostring(S and count(S.ap_shop) or 0),
+    "shop_info=" .. tostring(count(A.shop_info)),
+    "deaths=" .. tostring(A.dl.deaths),
   }
   if A.gen_error then fields[#fields + 1] = "error=" .. A.gen_error:gsub("[;=]", ",") end
   if A.econ.error then fields[#fields + 1] = "econ_error=" .. A.econ.error:gsub("[;=]", ",") end
@@ -665,6 +779,7 @@ function ap_set_seed(text, options)
   if type(text) ~= "string" or text:sub(1, 3) ~= "ap-" then return "bad seed" end
   if type(options) == "table" then A.options = options end
   A.trace("seed", text, type(options) == "table" and "with options" or "without options")
+  A.apply_shop_settings()
   if RANDO_SEED then
     A.seed_text = text
     pcall(A.apply_economy)
@@ -692,6 +807,7 @@ function ap_checks(page)
   local keys = {}
   for lid in pairs(S.collected) do keys[#keys + 1] = lid end
   for lid in pairs(S.ap_levels or {}) do keys[#keys + 1] = lid end
+  for lid in pairs(S.ap_shop or {}) do keys[#keys + 1] = lid end
   table.sort(keys)
   page = math.max(1, math.tointeger(page) or 1)
   local out = {}
@@ -724,6 +840,35 @@ function ap_say(text, kind)
   if type(text) ~= "string" or text == "" then return "empty" end
   R.say(text, { type = kind or "corner", duration = 4 })
   return "ok"
+end
+
+-- someone else's DeathLink: "ok" (the hero was sent his death), or "wait:<why>" (the client tries again)
+function ap_kill(source)
+  if not A.ready() then return "wait:not ready" end
+  local d = A.dl
+  if d.last_death and A.frames - d.last_death < A.RESPAWN_FRAMES then return "wait:respawning" end
+  local ok, err = A.kill_hero()
+  if not ok then
+    d.error = err
+    return "wait:" .. tostring(err)
+  end
+  d.error = nil
+  d.kills = d.kills + 1
+  d.grace_until = A.frames + A.DEATHLINK_GRACE
+  A.trace("DeathLink from", tostring(source))
+  R.history("DeathLink from " .. tostring(source))
+  R.say("DeathLink: " .. tostring(source or "someone") .. " died", { type = "corner", duration = 4 })
+  return "ok"
+end
+
+-- what buying each of Ms. Zurkon's weapons sends: list[i] = { "vendor:enforcer", "Hookshot for Alice" }
+function ap_shop_info(list)
+  local info = {}
+  for _, e in ipairs(list or {}) do
+    if type(e) == "table" and type(e[1]) == "string" and e[2] ~= nil then info[e[1]] = tostring(e[2]) end
+  end
+  A.shop_info = info
+  return tostring(count(info))
 end
 
 -- start without the companion: RatchetRA's progress is then NOT saved between game sessions
@@ -784,8 +929,10 @@ function ap_report()
       for _ in pairs(S.ap_levels or {}) do levels = levels + 1 end
       local collected = 0
       for _ in pairs(S.collected or {}) do collected = collected + 1 end
-      add("  checked %d RatchetRA locations and %d level-ups; items given %d; Gold Bolts %d", collected, levels,
-          S.ap_received or 0, R.bolts_collected())
+      local bought = 0
+      for _ in pairs(S.ap_shop or {}) do bought = bought + 1 end
+      add("  checked %d RatchetRA locations, %d level-ups and %d purchases; items given %d; Gold Bolts %d", collected,
+          levels, bought, S.ap_received or 0, R.bolts_collected())
     end
     if A.gen_error then add("  seed error: %s", A.gen_error) end
   end)
@@ -806,7 +953,8 @@ function ap_report()
   end)
 
   section("game events", function()
-    for _, class in ipairs({ "WeaponLevelUpEvent", "HeroLevelUpBeginEvent" }) do
+    for _, class in ipairs({ "WeaponLevelUpEvent", "HeroLevelUpBeginEvent", "PurchaseWeaponEvent",
+                             "UIWeaponVendorVideoStartEvent", "PlayerDeathEvent" }) do
       local e = A.seen[class]
       add("  %s: %d seen%s", class, e and e.count or 0, e and (" (last: " .. e.last .. ")") or "")
     end
@@ -857,6 +1005,15 @@ function ap_report()
             yes(st.held), tostring(st.seen or "-"))
       end
     end
+  end)
+
+  section("shop checks and DeathLink", function()
+    add("  shop checks %s, shop_close_slots %s; bought %s; known for her weapons: %d", A.shop_on() and "on" or "off",
+        tostring(R.config and R.config.shop_close_slots), #sorted(S and S.ap_shop) > 0 and
+        table.concat(sorted(S and S.ap_shop), ", ") or "none", count(A.shop_info))
+    local d = A.dl
+    add("  deaths %d; DeathLink kills %d, deaths that followed them %d%s", d.deaths, d.kills, d.absorbed,
+        d.error and (", last refusal: " .. d.error) or "")
   end)
 
   section("last actions (oldest first)", function()

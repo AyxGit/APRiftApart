@@ -34,9 +34,10 @@ item you get, including your starting items, comes from the Archipelago server.
 
 ## What is randomized
 
-- **Locations (99, up to 234 with level checks):** 25 Gold Bolts, story missions on every planet, 6 side activities
-  (Zurkie's Battleplex cups, Trudi on Sargasso, the Chef on Blizar Prime, the Map-O-Matic on Ardolis), 27 armor pods,
-  10 Spybots and 12 Lorbs. Optionally, weapon level-ups (levels 2-5 of every weapon) and hero level-ups (2-20).
+- **Locations (99, up to 250 with level and shop checks):** 25 Gold Bolts, story missions on every planet, 6 side
+  activities (Zurkie's Battleplex cups, Trudi on Sargasso, the Chef on Blizar Prime, the Map-O-Matic on Ardolis), 27
+  armor pods, 10 Spybots and 12 Lorbs. Optionally, weapon level-ups (levels 2-5 of every weapon), hero level-ups
+  (2-20) and buying each of Ms. Zurkon's 16 weapons.
 - **Items:** 10 planet Coordinates, weapons (20, or 29 with ARSENAL_RESTORED), 20 Omega upgrades, gadgets (Box
   Breaker, Glitch, Omniglove), 21 armor pieces, and Bolts and Raritanium as filler, with weapon XP as an option.
 - **Progressive weapons (option):** as in the Ratchet & Clank 3 world, each weapon becomes a stack of Progressive
@@ -44,6 +45,9 @@ item you get, including your starting items, comes from the Archipelago server.
   upgrade. A capped weapon's XP is held and handed back with its next Progressive item.
 - **Multipliers (option):** Bolts, Raritanium, weapon XP and hero XP, through the game's own economy settings (the
   ones Challenge Mode raises), outside Challenge Mode too.
+- **Shop checks (option):** Ms. Zurkon sells her own weapons, and the first purchase of each is a check. While you
+  look at a weapon, the HUD says what buying it sends.
+- **DeathLink (option).**
 - **Goal:** defeat Emperor Nefarious, or collect a number of Gold Bolts.
 - **Tracker:** [Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases) support, without a YAML.
 
@@ -78,7 +82,11 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
   hold filler, and the option can turn them off.
 - Two Gold Bolts need the speetle or the dragon mount, which RatchetRA does not model; they only hold
   non-progression items.
-- Ms. Zurkon's weapon shop is closed (RatchetRA's `shop_weapons = 0`), because its stock would bypass the item pool.
+- Without `shop_checks`, Ms. Zurkon's weapon shop is closed (RatchetRA's `shop_weapons = 0`), because its stock
+  would bypass the item pool.
+- 0.4.0's shop checks and DeathLink use purchase and death events that have been watched in the game, but no seed has
+  used them yet. The HUD line on Ms. Zurkon's screen waits for her weapon-preview event, which did not fire in the one
+  test so far. The DeathLink kill (a deadly `DamageRequest` sent to Ratchet) has not been tried.
 - The level-up events the level checks use have been watched in the game (Epic version): they name the weapon in a
   way the bridge matches, and count levels from 0 where the game's screens count from 1, which the bridge allows for.
   No seed has been played with them yet. The rest of the 0.2.0 options (progressive weapon caps, multipliers) and

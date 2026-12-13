@@ -17,6 +17,10 @@ or with progressive_weapons that many of its Progressive copies; hero levels nee
 level may hold another Progressive weapon of the same slot (so one weapon's levels can unlock another's, as in the
 Ratchet & Clank 3 world); without, levels never hold anything anyone needs. Neither ever holds an item anyone needs:
 reaching a level is a grind no seed should ask for.
+
+Ms. Zurkon's weapons (shop_checks) are Archipelago's own locations too. Each belongs to the visit whose story opens
+its slot (her stock is the same on every planet, so it stays for sale from then on). Only slots of 10,000 Bolts or
+less may hold an item anyone needs: the planets come in any order, so a dear slot can open before it is affordable.
 """
 
 from __future__ import annotations

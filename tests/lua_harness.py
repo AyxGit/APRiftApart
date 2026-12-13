@@ -23,7 +23,8 @@ RATCHETRA_SCRIPTS = ["01_rando_data", "02_rando_generator", "03_rando_campaign",
 BRIDGE = ROOT / "lua" / "20_ap_bridge.lua"
 
 STAND_IN = r"""
-HARNESS = { logs = {}, frames = {}, events = {}, notices = {}, frame_no = 0, clock = 0, configs = {}, authored = {} }
+HARNESS = { logs = {}, frames = {}, events = {}, notices = {}, queued = {}, frame_no = 0, clock = 0, configs = {},
+            authored = {} }
 local H = HARNESS
 local function words(...)
   local t = {}
@@ -66,6 +67,13 @@ rivet = setmetatable({
     return before
   end,
   notify = function(text) H.notices[#H.notices + 1] = tostring(text) end,
+  -- queued events: HARNESS.queued[i] = { name = ..., options = ... }; nothing is delivered (set HARNESS.queue_refused
+  -- to make it fail as rivet_hook does for a path it cannot write)
+  queue_event = function(name, options)
+    if H.queue_refused then error(H.queue_refused) end
+    H.queued[#H.queued + 1] = { name = name, options = options }
+    return string.format("%016X", #H.queued)
+  end,
   scene_ready = function() return true end,
   hero = function() return 1 end,
   checkpoints = function() return {} end,
