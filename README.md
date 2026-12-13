@@ -86,9 +86,10 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 - Without `shop_checks`, Ms. Zurkon's weapon shop is closed (RatchetRA's `shop_weapons = 0`), because its stock
   would bypass the item pool.
 - 0.4.0's shop checks and DeathLink use purchase, shop and death events that have been watched in the game, but no
-  seed has used them yet. The DeathLink kill (a deadly `DamageRequest` sent to Ratchet) has not been tried. Rewriting
-  her descriptions was tried on one weapon by hand (it showed at once); the client doing it for a seed has not been
-  played yet. The HUD can't help in her shop: the game holds HUD messages back while it is open.
+  seed has used them yet. The DeathLink kill (a deadly `DamageRequest` sent to Ratchet) has not been tried. Her
+  descriptions were rewritten by the client's own code in a running game (all 16; "Reward: Gold Bolt (yours)" and a
+  long reward that wraps to a second line showed on her card, arrow included); not yet during a seed. A weapon you
+  own shows its old description, which doesn't matter: its check has been sent. The HUD can't help in her shop: the game holds HUD messages back while it is open.
 - The level-up events the level checks use have been watched in the game (Epic version): they name the weapon in a
   way the bridge matches, and count levels from 0 where the game's screens count from 1, which the bridge allows for.
   No seed has been played with them yet. The rest of the 0.2.0 options (progressive weapon caps, multipliers) and

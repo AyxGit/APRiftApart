@@ -11,7 +11,8 @@ in a large private read-write block of memory, with three sections that matter h
 
 So a weapon's description is found from its tag (GameItemData.DisplayDescriptionTag, e.g. WEAPON_PROTOGRENADE_DESC)
 and rewritten in place, never past its own zero byte: a longer reward is cut short. Changing the Shatterbomb's text
-this way showed on her card at once. Nothing is written to disk, and a game restart brings the game's own text back
+this way showed on her card at once; so did all 16 written by VendorText (a long one wraps to a second line, and the
+arrow shows). A weapon you own shows its old text: her card keeps a copy of it. Nothing is written to disk, and a game restart brings the game's own text back
 (the client writes again once it finds the table).
 """
 
