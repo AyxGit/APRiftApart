@@ -188,6 +188,18 @@ The final audit was clean. The server still had one check and five receipts. The
 Repeat the locked flight after completing the city and from a different origin. Watch for a delayed
 arrival, an incorrect pilot or a second return after the first one succeeded.
 
+### Inventory scan after a character change
+
+Wait for the weapon scan to finish before judging a repair. On Epic, the first audit looked clean,
+then a later scan counted an Enforcer in placeholder slot 5027 with zero XP and leftover ammo.
+The same hero's equipment inventory held zero entries. The audit now discounts an unused slot
+only when the bridge recorded a removal, no delivery or grant is present, the record matches
+the weapon and the XP bytes are zero. The underlying record is left untouched. After the
+correction, the same placeholder was still present, the audit reported no extra weapon
+and the equipment count was zero. A manual grant produced weapon type 1010 and one live
+equipment entry. Removing it brought the count back to zero without a vendor check.
+During a rescan the audit can still show an older observation until the record is readable.
+
 ## Character by story visit
 
 The AP bridge takes RatchetRA's visit plan and applies `A.VISIT_HEROES` to the seed's copy.

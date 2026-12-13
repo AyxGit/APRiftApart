@@ -1828,13 +1828,31 @@ do
     return it and (it.category == "coordinates" or gadgets[key]
         or (it.category == "weapon" and (it.acquisition == "pool" or it.acquisition == "reward")))
   end
+  -- A removed weapon can leave ammo in a placeholder after a hero swap. RatchetRA's
+  -- census calls that held even when GameEquipInventory is empty. Only discount a
+  -- verified placeholder for a recorded removal. Never change the weapon record.
+  local function removed_slot(w)
+    local O = RANDO_OMEGA
+    local rec = O.inv and O.inv.hero_owned and O.inv.records[w]
+    if not rec or not O.ID_OF[w] then return false end
+    local xp = O.REL.xp
+    local b = O.read(rec.id_at, xp + 4)
+    return #b == xp + 4 and O.hex64(b, 1) == O.ID_OF[w] and O.slot_of(b) >= O.EMPTY_SLOT_FROM
+        and b[xp+1] == 0 and b[xp+2] == 0 and b[xp+3] == 0 and b[xp+4] == 0
+  end
   local function observed(s, key, it)
     if it.category == "coordinates" then return s.access[it.planet] and "open" or "absent" end
     local w = key:match("^weapon:(.+)")
     if w and ((s.omega or {})[w] or s.inventory["omega:" .. w]) then return "omega" end
     local status = ((s.real or {})[key] or {}).status
     local held = RANDO_OMEGA and RANDO_OMEGA.held
-    if w and type(held) == "table" and held[w] and status ~= "sent" then return "observed" end
+    if w and type(held) == "table" and held[w] and status ~= "sent" then
+      local ok, placeholder = false, false
+      if not status and (s.ap_removed or {})[key] and not entitled(s, key) then
+        ok, placeholder = pcall(removed_slot, w)
+      end
+      if not (ok and placeholder) then return "observed" end
+    end
     if status == "queued" or status == "sent" then return status end
     if (s.gadgets_seen or {})[key] or (it.type_id and RANDO_REAL.seen[it.type_id]) then return "observed" end
     if status then return status end

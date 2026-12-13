@@ -159,6 +159,38 @@ def test_held_extra_weapon_removal_cannot_trigger_a_vendor_or_level_check():
     assert status(g)["received"] == "0"
 
 
+@pytest.mark.parametrize("variant", ["placeholder", "active", "xp", "wrong_id", "unreadable", "other_owner"])
+def test_removed_weapon_with_leftover_ammo_after_hero_change(variant):
+    g = setup()
+    activate(g)
+    g.lua.execute("""
+        RANDO_OMEGA = {
+            held={enforcer=true}, inv={hero_owned=true,records={enforcer={id_at=55}}},
+            ID_OF={enforcer="expected"}, REL={xp=16}, EMPTY_SLOT_FROM=5000,
+            slot_of=function() return 5027 end, hex64=function() return "expected" end,
+            read=function() return {string.byte(string.rep("\\0", 20),1,20)} end
+        }
+    """)
+    assert "weapon:enforcer=observed" in g.call("ap_repair_state")
+    assert apply(g, "remove", "weapon:enforcer").startswith("pending")
+    ack(g)
+    g.lua.execute({
+        "placeholder": "",
+        "active": "RANDO_OMEGA.slot_of=function() return 1008 end",
+        "xp": "RANDO_OMEGA.read=function() local b={}; for i=1,20 do b[i]=0 end; b[17]=1; return b end",
+        "wrong_id": "RANDO_OMEGA.ID_OF.enforcer='different'",
+        "unreadable": "RANDO_OMEGA.read=function() error('busy') end",
+        "other_owner": "RANDO_OMEGA.inv.hero_owned=false",
+    }[variant])
+    if variant == "placeholder":
+        assert "weapon:enforcer=absent" in g.call("ap_repair_state")
+        assert apply(g, "add", "weapon:enforcer").startswith("grant queued")
+        assert "weapon:enforcer=absent" not in g.call("ap_repair_state")
+    else:
+        assert "weapon:enforcer=observed" in g.call("ap_repair_state")
+    assert not checks(g)
+
+
 def test_duplicate_gadget_is_refused_even_when_a_delivery_was_marked_failed():
     g = setup()
     activate(g)
