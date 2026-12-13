@@ -91,7 +91,8 @@ These need rivet_hook's `tools/rivetctl.py` (in its repository), run while the g
 - Every `RiftApart_report_*.txt` from Archipelago's `logs` folder.
 - `rivet.log` from each game session (copied before restarting the game).
 - The client's log from Archipelago's `logs` folder.
-- The YAMLs and the game's version (Steam build), if they differ from the ones above.
+- The YAMLs, and which store your game is from (Steam or Epic Games Store) with its version, if they differ from the
+  ones above.
 
 The logs and reports hold no account details: they name the seed, your slot's number and options, and what the game
 reported.

@@ -2,8 +2,11 @@
 
 ## What you need
 
-- Ratchet & Clank: Rift Apart on PC, Steam version **3.630.1.0**.
-- [rivet_hook](https://github.com/neptuwunium/rivet_hook/releases) 2.0.1 (2.0.0 also works).
+- Ratchet & Clank: Rift Apart on PC, version **3.630.1.0**, from Steam or the Epic Games Store. The Epic version also
+  needs `epic/rando_give.dll` from APRiftApart (see step 2).
+- [rivet_hook](https://github.com/neptuwunium/rivet_hook/releases) 2.0.1 (2.0.0 also works). Download
+  `rivet_hook-release-vs.zip`: the smaller `rivet_loader-release-vs.zip` has a `rivet_hook.dll` without the Lua
+  scripting RatchetRA runs on.
 - [RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA/releases) **v0.75, the full Player Release** (not the
   Lite download: Lite has no DLL and no companion).
 - [Archipelago](https://github.com/ArchipelagoMW/Archipelago/releases) 0.6.9 or newer.
@@ -16,6 +19,11 @@
 2. **Install rivet_hook and RatchetRA** by following
    [RatchetRA's installation guide](https://github.com/ultramegaray0-lgtm/RatchetRA/blob/main/DOCUMENTATION/INSTALLATION.md).
    Play a few minutes of a normal RatchetRA seed to make sure it works before adding Archipelago.
+
+   **Epic Games Store version:** RatchetRA's `rando_give.dll` only accepts the Steam exe. Copy
+   [`epic/rando_give.dll`](https://github.com/AyxGit/APRiftApart/tree/main/epic) from APRiftApart into the game
+   folder (`C:\Program Files\Epic Games\RatchetClank` by default), replacing RatchetRA's. `rivet.log` in the game
+   folder then says `direct delivery: helper at 7FEF00000000: ready`.
 3. **Add the bridge**: copy `20_ap_bridge.lua` into the game's `scripts` folder, next to RatchetRA's
    `01_rando_data.lua` ... `17_rando_omega.lua`.
 4. **Check RatchetRA's settings** in `scripts\04_rando_settings.lua`: `seed` must be `"random"` (the default). The
@@ -90,6 +98,10 @@ The client log tells you what it is waiting for. Useful commands:
 | `the game has a different seed loaded` | Set `seed = "random"` in `04_rando_settings.lua` and restart the game. Started a different slot? Restart the game before switching. |
 | `waiting for RatchetRA's companion` | Start `Start-Companion.bat`, or type `/unsaved`. |
 | `RatchetRA could not make the seed` | Look in rivet_hook's log for `RANDO-SEED` lines and report them. |
+
+If items only ever arrive on Nefarious City, look in `rivet.log` for `direct delivery`. `refused this exe (nothing
+patched)` means the helper DLL does not match your game: on the Epic version, use `epic/rando_give.dll` (step 2); on
+Steam, use RatchetRA's own.
 
 rivet_hook's log and RatchetRA's companion window show more detail. When reporting a problem, type `/report` in the
 client and include the report it saves and the client's log (both in Archipelago's `logs` folder), and rivet_hook's

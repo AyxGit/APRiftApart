@@ -112,7 +112,8 @@ name of the player who found them.
 ## Is there anything I should know?
 
 This integration is new and has not yet been played through. The game needs rivet_hook and RatchetRA's full release,
-and only Steam version 3.630.1.0 is supported. See the setup guide.
+and only version 3.630.1.0 is supported: Steam, or the Epic Games Store with APRiftApart's rebuilt helper DLL. See the
+setup guide.
 
 The 0.2.0 options rely on parts of the game nobody has tried through rivet_hook yet: the level-up events, the economy
 config the multipliers write, and the weapon XP the level cap holds back (it works through RatchetRA's weapon records,

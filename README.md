@@ -8,6 +8,9 @@ MegaRay.
 > game-side bridge runs against RatchetRA's real Lua scripts in a test harness, but nobody has played a multiworld
 > with it yet. Expect rough edges, and please report what you find. Have the game? The
 > **[playtest checklist](PLAYTEST.md)** covers what needs checking in about an hour.
+>
+> **Epic Games Store version:** supported with a rebuilt RatchetRA helper DLL, checked in the game. See
+> **[epic/](epic/README.md)**.
 
 ## How it works
 
@@ -53,6 +56,7 @@ options is in the [game page](worlds/rac_rift_apart/docs/en_Ratchet%20&%20Clank%
 See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 
 1. Install rivet_hook and RatchetRA's **full** player release (not Lite) and check that RatchetRA works on its own.
+   On the Epic Games Store version, replace RatchetRA's `rando_give.dll` with [`epic/rando_give.dll`](epic/README.md).
 2. Copy `lua/20_ap_bridge.lua` into the game's `scripts` folder.
 3. Put `rac_rift_apart.apworld` in Archipelago's `custom_worlds` folder, generate with your YAML, and host.
 4. Start RatchetRA's companion, open **Ratchet & Clank: Rift Apart Client** from the Archipelago Launcher, connect,
@@ -62,7 +66,7 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 
 | | Version |
 |---|---|
-| Ratchet & Clank: Rift Apart | Steam, v3.630.1.0 (the build RatchetRA supports) |
+| Ratchet & Clank: Rift Apart | v3.630.1.0: Steam (the build RatchetRA supports), or Epic Games Store with [`epic/rando_give.dll`](epic/README.md) |
 | rivet_hook | 2.0.1 (2.0.0 also works) |
 | RatchetRA | v0.75 full release (kit 10.0.39) |
 | Archipelago | 0.6.9 or newer |
@@ -81,7 +85,8 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
   (`WeaponConfig.LevelList` is an array of structs), so the cap cannot be set there.
 - Without RatchetRA's companion, progress is not saved between game sessions (`/unsaved` in the client starts
   anyway).
-- One game version only (RatchetRA's helper DLL is pinned to Steam build 3.630.1.0).
+- One game version only, 3.630.1.0. RatchetRA's helper DLL is pinned to the exact exe: RatchetRA's DLL to the Steam
+  one, `epic/rando_give.dll` to the Epic one. After a game update, `tools/rg_port.py` can find where the code moved.
 
 ## Repository layout
 
@@ -90,9 +95,12 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 | `worlds/rac_rift_apart/` | The Archipelago world (becomes `rac_rift_apart.apworld`), its client and its docs |
 | `worlds/rac_rift_apart/test/` | Archipelago world tests (logic, pool, options) |
 | `lua/20_ap_bridge.lua` | The game-side bridge for RatchetRA |
+| `epic/` | RatchetRA's helper DLL rebuilt for the Epic Games Store exe, its source header, and how it was made |
 | `tools/build_data.py` | Regenerates `data.py` from a RatchetRA checkout; IDs stay fixed in `tools/ids.json` |
 | `tools/build_apworld.py` | Packs the world into `rac_rift_apart.apworld` |
-| `tests/` | Runs RatchetRA's Lua scripts with the bridge in an embedded Lua 5.4 and drives them with the client |
+| `tools/rg_port.py` | Checks whether RatchetRA's helper fits a `RiftApart.exe`, finds where its code moved, writes a new header |
+| `tools/helper_check.py` | Runs the helper's own exe checks on a `RiftApart.exe` without starting the game (needs LLVM) |
+| `tests/` | Runs RatchetRA's Lua scripts with the bridge in an embedded Lua 5.4 and drives them with the client; tests `rg_port.py` and `epic/` |
 | `PLAYTEST.md` | What to check in the game, step by step, and what to send back |
 
 ## Testing
@@ -113,6 +121,11 @@ The bridge tests load RatchetRA's real scripts with a stand-in for rivet_hook's 
 logic against RatchetRA's code: seed generation, checks, item delivery, duplicate protection, save and restore. They
 cannot check anything that needs the running game: rivet_hook's pipe, the game's events, or RatchetRA's DLL.
 
+`tests/test_rg_port.py` needs only pytest. It runs the address checker on made-up exes laid out from the helper's
+header (one as it is, one with its code and data moved), and checks that `epic/rando_give.dll` holds the byte tables
+of `epic/rando_give_core.h`. With `RATCHETRA_DIR` set it also uses RatchetRA's header and checks that the Epic header
+differs from it only in numbers.
+
 ## Updating for a new RatchetRA release
 
 ```powershell
@@ -126,7 +139,8 @@ tests.
 ## Credits and license
 
 - [RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA) by MegaRay (MIT): the randomizer this builds on. The
-  item, location and logic tables in `data.py` are generated from its data files.
+  item, location and logic tables in `data.py` are generated from its data files, and `epic/` is its helper DLL
+  with the Epic addresses.
 - [rivet_hook](https://github.com/neptuwunium/rivet_hook) (EUPL-1.2): the game hook. Not included here; install it
   yourself.
 - [Archipelago](https://github.com/ArchipelagoMW/Archipelago) (MIT).
