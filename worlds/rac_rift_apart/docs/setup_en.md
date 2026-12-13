@@ -70,7 +70,10 @@ rather keep using it, type `/companion off`; don't run both at once.
 
 Planet shuffle is always on for an Archipelago seed: after the opening parade of a New Game, Nefarious City is your
 hub and planets open as their Coordinates arrive from the multiworld. RatchetRA's 0 key can't turn it off. A save
-that is already past the parade keeps the game's own story order until you start a New Game for the slot.
+that is already past the parade keeps the game's own story order until you start a New Game for the slot. A planet's
+Coordinates are all you need to land there (Torren IV and Ardolis don't wait for the Hoverboots, as they do in
+RatchetRA on its own); only the story's own order still applies: a second visit after the first, and Viceron after
+the stories that give Phantom Dash (Nefarious City) and the Hurlshot (Torren IV).
 
 The client log tells you what it is waiting for. Useful commands:
 

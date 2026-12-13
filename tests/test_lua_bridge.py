@@ -873,6 +873,30 @@ def test_planet_shuffle_outside_archipelago_is_left_alone() -> None:
     assert plain.eval("RANDO.state == nil or RANDO.state.planet_shuffle == nil") is True
 
 
+def playable(game: Game, dest: str, access: list[str], done: list[str]) -> bool:
+    return game.eval(f"""(function()
+      local C, plan = RANDO_CAMPAIGN, RANDO_HUB.plan()
+      local d; for _, x in ipairs(plan.destinations) do if x.id == '{dest}' then d = x end end
+      local access, done, ids, ab = {{}}, {{}}, {{}}, {{}}
+      for _, p in ipairs({{{",".join(repr(a) for a in access)}}}) do access[p] = true end
+      for _, x in ipairs({{{",".join(repr(x) for x in done)}}}) do done[x] = true end
+      for _, x in ipairs(plan.destinations) do ids[#ids + 1] = x.id; if done[x.id] then for _, g in ipairs(x.grants or {{}}) do ab[g] = true end end end
+      return (C.hub_playable(d, done, access, function() return false end, ab, ids))
+    end)()""")
+
+
+def test_coordinates_alone_open_a_planet(game: Game) -> None:
+    game.frame(40)
+    # Torren IV and Ardolis need no Hoverboots in an Archipelago seed: their Coordinates are enough
+    assert playable(game, "torren_1", ["torren_iv"], ["nefcity_1"]) is True
+    assert playable(game, "ardolis_1", ["ardolis"], ["nefcity_1"]) is True
+    # the story's own order stays: no Coordinates, a second visit before its first, Viceron before its abilities
+    assert playable(game, "torren_1", [], ["nefcity_1"]) is False
+    assert playable(game, "sargasso_2", ["sargasso"], ["nefcity_1"]) is False
+    assert playable(game, "viceron_1", ["viceron"], ["nefcity_1"]) is False
+    assert playable(game, "viceron_1", ["viceron"], ["nefcity_1", "torren_1"]) is True
+
+
 def test_new_game_goes_to_the_hub_after_the_parade(game: Game) -> None:
     game.frame(40)
 

@@ -871,6 +871,25 @@ function A.shuffle_pass()
   A.shuffle_note = ok and "switched on" or ("could not switch it on: " .. tostring(err))
   A.trace("planet shuffle", A.shuffle_note)
 end
+-- a planet opens with its Coordinates (0.4.2). RatchetRA's hub also keeps a visit closed until you hold the items it
+-- requires (the Hoverboots, for Torren IV and Ardolis), so nobody lands somewhere they can't finish. In an
+-- Archipelago seed the logic already sees to that (nothing anyone needs is there before its items), so the hub here
+-- only keeps the story's own order: the visits a visit follows, and the story abilities (Phantom Dash, the Hurlshot)
+-- other visits hand out. Everything that asks whether a visit is open goes through C.hub_playable.
+do
+  local C = RANDO_CAMPAIGN
+  if C and C.hub_playable and not C.ap_open then
+    local hub_playable = C.hub_playable
+    function C.hub_playable(d, done, access, has, abilities, all_ids, ...)
+      if RANDO_SEED and RANDO_SEED.ap then
+        return hub_playable(d, done, access, function() return true end, abilities, all_ids, ...)
+      end
+      return hub_playable(d, done, access, has, abilities, all_ids, ...)
+    end
+    C.ap_open = C.hub_playable
+  end
+end
+
 function A.shuffle_state()
   if not (R.planet_shuffle_on) then return "unknown" end
   if not R.planet_shuffle_on() then return "off" end
