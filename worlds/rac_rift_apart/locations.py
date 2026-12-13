@@ -29,12 +29,13 @@ class LocationInfo(NamedTuple):
     weapon: str | None = None   # weapon_level / vendor: the weapon, e.g. "weapon:enforcer"
     level: int = 0              # weapon_level / hero_level: the level reached
     price: int = 0              # vendor: what Ms. Zurkon asks for it, in Bolts
+    amount: int = 0             # raritanium: the total collected
 
 
 LOCATIONS: dict[str, LocationInfo] = {
     key: LocationInfo(key, v["name"], v["id"], v["kind"], v["planet"], v["segment"], tuple(v["requires"]),
                       v["progression"], v["filler_only"], v["collectible"], v.get("weapon"), v.get("level", 0),
-                      v.get("price", 0))
+                      v.get("price", 0), v.get("amount", 0))
     for key, v in data.LOCATIONS.items()
 }
 LOCATION_NAME_TO_ID: dict[str, int] = {info.name: info.id for info in LOCATIONS.values()}
@@ -77,6 +78,8 @@ def included(world: RiftApartWorld, info: LocationInfo) -> bool:
         return bool(world.options.armor_pods)
     if info.kind == "vendor":
         return bool(world.options.shop_checks)
+    if info.kind == "raritanium":
+        return info.amount <= world.options.raritanium_checks.value
     if info.kind == "collectible":
         # CraiggerBears have no event bound in RatchetRA at all, so they are never locations
         return bool(world.options.collectibles) and info.collectible in ("spybot", "lorb")

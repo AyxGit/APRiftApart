@@ -88,6 +88,17 @@ game). A long reward is cut to fit the description's space. `/shop_text off` put
 Each time you open her shop, the client's window also lists what buying each weapon still for sale (on planets you
 can reach) sends, cheapest first; `/shop` lists it any time.
 
+## Raritanium checks
+
+With `raritanium_checks`, collecting Raritanium sends checks: "Raritanium: 25 collected", 50, 75, and so on, up to the
+total you set (at most 1,000, which is 40 checks). You keep every crystal, as in the normal game; reaching a total
+also sends whatever item the seed put there, for you or for someone else. Raritanium items from Archipelago don't
+count toward the totals, and spending Raritanium on upgrades takes nothing off them.
+
+Like every location, each one adds an item to the pool: filler (Bolts, Raritanium or weapon XP, as `bolts_percent`
+and `weapon_xp_percent` say). The totals themselves only hold items nobody needs to finish, because how much
+Raritanium a whole playthrough gives has not been measured yet; `raritanium_multiplier` makes them quicker.
+
 ## DeathLink
 
 With `death_link`, when Ratchet or Rivet dies, everyone else on DeathLink dies too, and the other way around: the
@@ -138,6 +149,7 @@ name of the player who found them.
 | `hero_xp_multiplier` | 1 | Multiplies hero XP (1-10); hero levels raise your maximum health |
 | `shop_checks` | off | Buying each of Ms. Zurkon's 16 weapons is a location (see above) |
 | `shop_progression_max_price` | 10000 | With `shop_checks`: her weapons up to this price may hold items someone needs (0-40000; `none`, `cheap`, `all`) |
+| `raritanium_checks` | 0 | Collecting Raritanium sends a check every 25, up to this total (0-1000; `some` = 250, `many` = 500, `all` = 1000); never needed to finish |
 | `death_link` | off | Deaths are shared with everyone else on DeathLink |
 
 ## Is there anything I should know?

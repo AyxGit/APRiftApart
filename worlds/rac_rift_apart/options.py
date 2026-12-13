@@ -67,6 +67,18 @@ class ShopProgressionMaxPrice(NamedRange):
     special_range_names = {"none": 0, "cheap": 10000, "all": 40000}
 
 
+class RaritaniumChecks(NamedRange):
+    """Collecting Raritanium sends checks: one for every 25 you collect, up to this total (0: none). You keep every
+    crystal. Only Raritanium you pick up in the game counts, not Raritanium items from Archipelago, and spending it
+    takes nothing back. These hold items nobody needs to finish, because how much Raritanium a whole playthrough gives
+    has not been measured yet: 250 (10 checks) or 500 (20 checks) is a safe start."""
+    display_name = "Raritanium Checks"
+    range_start = 0
+    range_end = 1000
+    default = 0
+    special_range_names = {"off": 0, "some": 250, "many": 500, "all": 1000}
+
+
 class StartingWeapons(Range):
     """Random weapons you start with, besides the Burst Pistol the prologue gives you."""
     display_name = "Starting Weapons"
@@ -180,6 +192,7 @@ class RiftApartOptions(PerGameCommonOptions):
     progressive_weapons: ProgressiveWeapons
     weapon_level_checks: WeaponLevelChecks
     hero_level_checks: HeroLevelChecks
+    raritanium_checks: RaritaniumChecks
     bolt_multiplier: BoltMultiplier
     raritanium_multiplier: RaritaniumMultiplier
     weapon_xp_multiplier: WeaponXPMultiplier

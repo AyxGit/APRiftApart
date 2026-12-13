@@ -54,8 +54,9 @@ Read in the game on 2026-12-12 (two pickups):
 
 So two kinds of check are possible:
 
-- **Totals, buildable now:** "Raritanium: 25 collected", "50", ... The bridge can add up `NewRaritanium` itself, so it
-  doesn't matter whether `TotalRaritanium` is what you hold or what you ever collected. Grindy, so an option.
+- **Totals: done** (option `raritanium_checks`, every 25 up to 1,000). The bridge adds up `NewRaritanium` itself,
+  without Archipelago's own Raritanium. Still to measure: how much a whole playthrough gives, so the totals could
+  hold items someone needs.
 - **Each deposit, a big job:** a deposit is a fixed place, so planet + position of the Raritanium `PickupEvent` could
   name it, but enemies drop Raritanium too, at random places. Needed: whether something tells a deposit's crystals
   from an enemy's (what broke just before), and a recording of every deposit on every planet.

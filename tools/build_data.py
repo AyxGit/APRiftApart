@@ -78,6 +78,11 @@ FILLER = [
 # game's screens and these locations; see A.shown_level in lua/20_ap_bridge.lua.
 WEAPON_MAX_LEVEL = 5            # without Omega; Omega weapons go on to 10, which are not locations
 HERO_MAX_LEVEL = 20             # the game's normal-mode cap (HeroLevelConfig.NormalModeLevelCap) is not known yet
+# Raritanium totals (option raritanium_checks): "Raritanium: 25 collected", 50, ... Archipelago's own. The bridge adds
+# up each GainRaritaniumEvent's NewRaritanium (seen in the game: 1 or 2 a crystal), without the Raritanium
+# Archipelago gives. How much a whole playthrough gives is not measured yet, so these hold no item anyone needs.
+RARITANIUM_STEP = 25
+RARITANIUM_MAX = 1000
 
 # Ms. Zurkon's weapons (option shop_checks): buying each one the first time is a location, Archipelago's own. Each
 # slot opens at a point of the story (its VendorConfig slot's MissionShow/MissionUnlock, which rivet_hook cannot read:
@@ -222,6 +227,13 @@ def build(repo: Path) -> dict:
         locations[f"herolevel:{level}"] = {
             "name": f"Hero Level {level}", "kind": "hero_level", "planet": None, "segment": None, "requires": [],
             "progression": False, "filler_only": True, "experimental": True, "collectible": None, "level": level,
+        }
+
+    for amount in range(RARITANIUM_STEP, RARITANIUM_MAX + 1, RARITANIUM_STEP):
+        locations[f"raritanium:{amount}"] = {
+            "name": f"Raritanium: {amount} collected", "kind": "raritanium", "planet": None, "segment": None,
+            "requires": [], "progression": False, "filler_only": False, "experimental": True, "collectible": None,
+            "amount": amount,
         }
 
     # ---------------------------------------------------------------- Ms. Zurkon's weapons (Archipelago only)

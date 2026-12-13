@@ -110,6 +110,10 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
             text = self.ctx.vendor_text
             logger.info("Her weapon descriptions: " + ("off (/shop_text on)" if self.ctx.vendor_text_off else
                         f"{len(text.mine)} say what they send" + (f" ({text.problem})" if text.problem else "")))
+        limit = int(self.ctx.slot_data.get("raritanium_checks") or 0)
+        if limit:
+            logger.info(f"Raritanium checks: {status.get('raritanium', '0')} collected of {limit} (one every 25; "
+                        f"Raritanium from Archipelago isn't counted)")
         if self.ctx.slot_data.get("death_link"):
             logger.info(f"DeathLink on: {status.get('deaths', '0')} deaths in this game session"
                         + (f"; a death from {self.ctx.pending_kill} is waiting to be passed on" if self.ctx.pending_kill

@@ -1,6 +1,6 @@
 {
     "game": "Ratchet & Clank: Rift Apart",
-    "minimum_ap_version": "0.6.9",
+    "minimum_ap_version": "0.6.8",
     "world_version": "0.4.0",
     "authors": ["APRiftApart contributors"]
 }

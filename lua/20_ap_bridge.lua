@@ -214,6 +214,7 @@ function A.deliver(key, from, index)
   if kind then
     local cur = DB.filler and DB.filler[kind] and DB.filler[kind].item
     local ok = cur and RANDO_REAL and RANDO_REAL.give_currency and RANDO_REAL.give_currency(cur, amount, "ap:" .. index)
+    if ok and kind == "raritanium" then A.rari_given[#A.rari_given + 1] = { amount = amount, frame = A.frames } end
     local label = (cur and DB.items[cur] and DB.items[cur].name) or kind
     R.history(string.format("Archipelago item %d: %d %s%s", index, amount, label, ok and "" or " (not given: real items are off)"))
     R.say(prefix .. string.format("%d %s", amount, label), { type = "corner", duration = 3 })
@@ -458,6 +459,63 @@ function A.on_hero_level(fields)
 end
 
 -- ------------------------------------------------------------------------------------------------------------
+-- Raritanium totals (world 0.4.0, option raritanium_checks): a check for every A.RARITANIUM_STEP collected,
+-- "raritanium:<total>" in R.state.ap_levels. The total is the bridge's own, R.state.ap_raritanium: the NewRaritanium
+-- of every GainRaritaniumEvent, so spending takes nothing back, except the Raritanium Archipelago gives (A.deliver
+-- remembers each amount; its event is matched by amount: those are 50, 150 or 300, a crystal 1 or 2).
+-- Seen in the game (3.630.1.0 Epic, 2026-12-12): a crystal sends PickupEvent, then about 100 frames later
+-- GainRaritaniumEvent (broadcast) with NewRaritanium 1 or 2 and TotalRaritanium. Whether the Raritanium
+-- RatchetRA gives sends that event too is not known: if it doesn't, its remembered amount expires unused.
+-- ------------------------------------------------------------------------------------------------------------
+A.RARITANIUM_STEP = 25
+A.RARITANIUM_GIVEN_FRAMES = 36000  -- how long a given amount waits for its event (~10 minutes)
+A.rari_given = {}                  -- { amount = ..., frame = ... } given by Archipelago, its event not seen yet
+
+function A.on_raritanium(fields)
+  local n = tonumber((fields or {}).NewRaritanium)
+  if not (n and n > 0 and RANDO_SEED and RANDO_SEED.ap) then return 0 end
+  n = math.floor(n + 0.5)
+  for i = #A.rari_given, 1, -1 do
+    local g = A.rari_given[i]
+    if A.frames - g.frame > A.RARITANIUM_GIVEN_FRAMES then table.remove(A.rari_given, i) end
+  end
+  for i, g in ipairs(A.rari_given) do
+    if g.amount == n then
+      table.remove(A.rari_given, i)
+      A.trace("Raritanium from Archipelago, not counted", n)
+      return 0
+    end
+  end
+  if not A.ready() then
+    A.early_events[#A.early_events + 1] = { "raritanium", fields }
+    return 0
+  end
+  local S = R.state
+  S.ap_raritanium = (S.ap_raritanium or 0) + n
+  R.mark_changed()
+  return A.record_raritanium()
+end
+
+function A.record_raritanium()
+  local S = R.state
+  local limit = tonumber((A.options or {}).raritanium_checks) or 0
+  if not (S and A.ready()) or limit < A.RARITANIUM_STEP then return 0 end
+  S.ap_levels = S.ap_levels or {}
+  local total, new, top = S.ap_raritanium or 0, 0, 0
+  for amount = A.RARITANIUM_STEP, math.min(total, limit), A.RARITANIUM_STEP do
+    local lid = "raritanium:" .. amount
+    if not S.ap_levels[lid] then S.ap_levels[lid] = true; new = new + 1; top = amount end
+  end
+  if new > 0 then
+    R.mark_changed()
+    A.trace("raritanium checks", top, new, "new")
+    R.history(string.format("collected %d Raritanium: checked for Archipelago", top))
+    R.say(string.format("Archipelago: %d Raritanium collected", top), { type = "corner", duration = 3 })
+  end
+  return new
+end
+
+-- ------------------------------------------------------------------------------------------------------------
 -- Ms. Zurkon's weapons (world 0.4.0, option shop_checks): the first purchase of each is a check of Archipelago's
 -- own, "vendor:<weapon>", in R.state.ap_shop (saved and merged like ap_levels). Her shop is left as the game has it
 -- (A.forced_settings, A.apply_shop_settings): she sells her own weapons, and the one you buy is yours.
@@ -616,10 +674,11 @@ end
 if R.subscribe then
   R.subscribe("WeaponLevelUpEvent", function(ev) A.saw("WeaponLevelUpEvent", ev.fields); A.on_weapon_level(ev.fields) end)
   R.subscribe("HeroLevelUpBeginEvent", function(ev) A.saw("HeroLevelUpBeginEvent", ev.fields); A.on_hero_level(ev.fields) end)
-  -- 0.4.0: three more of rivet_hook's 64 event callbacks (RatchetRA v0.75 uses 54, the two above make 56)
+  -- 0.4.0: four more of rivet_hook's 64 event callbacks (RatchetRA v0.75 uses 54, the two above make 56, these 60)
   R.subscribe("PurchaseWeaponEvent", function(ev) A.saw("PurchaseWeaponEvent", ev.fields); A.on_purchase(ev.fields) end)
   R.subscribe("UIWeaponVendorOpenEvent", function(ev) A.saw("UIWeaponVendorOpenEvent", ev.fields); A.on_vendor_open() end)
   R.subscribe("PlayerDeathEvent", function(ev) A.saw("PlayerDeathEvent", ev.fields); A.on_player_death() end)
+  R.subscribe("GainRaritaniumEvent", function(ev) A.saw("GainRaritaniumEvent", ev.fields); A.on_raritanium(ev.fields) end)
 end
 
 -- a Progressive item arrives (A.deliver)
@@ -782,6 +841,7 @@ function A.tick()
     for _, e in ipairs(early) do
       if e[1] == "weapon" then A.on_weapon_level(e[2])
       elseif e[1] == "shop" then A.on_purchase(e[2])
+      elseif e[1] == "raritanium" then A.on_raritanium(e[2])
       else A.on_hero_level(e[2]) end
     end
   end
@@ -817,7 +877,7 @@ end
 
 -- protocol=2;bridge=..;kit=..;release=..;state=..;seed=..;received=..;checked=..;complete=0|1;bolts=..;
 -- restored=0|1;run=..;econ=off|waiting|on|error;caps=off|waiting|on|error;levels=..;debug=on|off;
--- shop=..;shop_owned=..;shop_info=..;shop_opens=..;deaths=..[;error=..][;econ_error=..][;caps_error=..]
+-- shop=..;shop_owned=..;shop_info=..;shop_opens=..;deaths=..;raritanium=..[;error=..][;econ_error=..][;caps_error=..]
 function ap_status()
   local S = R.state
   local fields = {
@@ -842,6 +902,7 @@ function ap_status()
     "shop_info=" .. tostring(count(A.shop_info)),
     "shop_opens=" .. tostring(A.shop_opens),
     "deaths=" .. tostring(A.dl.deaths),
+    "raritanium=" .. tostring(S and S.ap_raritanium or 0),
   }
   if A.gen_error then fields[#fields + 1] = "error=" .. A.gen_error:gsub("[;=]", ",") end
   if A.econ.error then fields[#fields + 1] = "econ_error=" .. A.econ.error:gsub("[;=]", ",") end
@@ -1099,6 +1160,14 @@ function ap_report()
             yes(st.held), tostring(st.seen or "-"))
       end
     end
+  end)
+
+  section("Raritanium checks", function()
+    local limit = tonumber((A.options or {}).raritanium_checks) or 0
+    local given = {}
+    for _, g in ipairs(A.rari_given) do given[#given + 1] = tostring(g.amount) end
+    add("  collected %d (Archipelago's not counted); checks every %d up to %d; Archipelago's still to come: %s",
+        S and S.ap_raritanium or 0, A.RARITANIUM_STEP, limit, #given > 0 and table.concat(given, ", ") or "none")
   end)
 
   section("shop checks and DeathLink", function()

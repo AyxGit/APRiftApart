@@ -701,6 +701,60 @@ def test_her_shop_lines_need_shop_checks(game: Game) -> None:
     assert shop_lines(game) == []
 
 
+# ---------------------------------------------------------------------------------------------- 0.4.0: Raritanium
+RARITANIUM = {**OPTIONS, "raritanium_checks": 100}
+
+
+def gain(game: Game, new: int, total: int = 0) -> None:
+    # as the game sent it on 2026-12-12 (broadcast, from the inventory, about 100 frames after the crystal's pickup)
+    game.fire("GainRaritaniumEvent", NewRaritanium=float(new), TotalRaritanium=float(total))
+
+
+def test_collected_raritanium_sends_a_check_every_25() -> None:
+    game = started(Game(RATCHETRA), RARITANIUM)
+    for _ in range(12):
+        gain(game, 2)
+    assert status(game)["raritanium"] == "24"
+    assert not [k for k in checks(game) if k.startswith("raritanium:")]
+    gain(game, 1)
+    assert [k for k in checks(game) if k.startswith("raritanium:")] == ["raritanium:25"]
+    assert any("25 Raritanium collected" in n for n in game.notices)
+    # a big gain passes several totals, and nothing goes past the slot's limit (100)
+    gain(game, 200)
+    assert sorted(k for k in checks(game) if k.startswith("raritanium:")) == \
+        ["raritanium:100", "raritanium:25", "raritanium:50", "raritanium:75"]
+    assert "collected 225 (Archipelago's not counted); checks every 25 up to 100" in game.call("ap_report")
+
+
+def test_raritanium_from_archipelago_is_not_counted() -> None:
+    game = started(Game(RATCHETRA), RARITANIUM)
+    receive(game, "filler:raritanium:50")
+    gain(game, 50)                              # its event, if the game sends one
+    gain(game, 2)                               # a crystal
+    assert status(game)["raritanium"] == "2"
+    gain(game, 50)                              # a second 50 is not Archipelago's any more
+    assert status(game)["raritanium"] == "52"
+    assert "raritanium:50" in checks(game)
+
+
+def test_raritanium_without_the_option_sends_nothing(game: Game) -> None:
+    gain(game, 100)
+    assert not [k for k in checks(game) if k.startswith("raritanium:")]
+
+
+def test_raritanium_waits_for_the_restore_and_is_saved() -> None:
+    game = Game(RATCHETRA)
+    game.call("ap_set_seed", SEED, RARITANIUM)
+    assert game.run_until(lambda: status(game)["state"] == "restoring")
+    gain(game, 30)
+    assert status(game)["raritanium"] == "0"
+    assert game.call("rando_mark_restored") == "ok"
+    game.frame(30)
+    assert status(game)["raritanium"] == "30"
+    assert "raritanium:25" in checks(game)
+    assert '["ap_raritanium"]=30' in game.eval("rando_export_chunk(1)")
+
+
 # ---------------------------------------------------------------------------------------------- 0.4.0: DeathLink
 HP_ANSWER = "hp:0000000060000000:128:136"           # the harness's HeroHealth, max HP at +0x80, current at +0x88
 

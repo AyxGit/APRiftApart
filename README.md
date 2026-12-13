@@ -48,6 +48,8 @@ item you get, including your starting items, comes from the Archipelago server.
 - **Shop checks (option):** Ms. Zurkon sells her own weapons, and the first purchase of each is a check. Her weapon
   descriptions say what buying each one sends ("Reward: Hookshot → Alice"; the client writes the game's loaded text in
   memory, on Windows), and the client lists it too. How dear a weapon may be and still hold progression is an option.
+- **Raritanium checks (option):** every 25 Raritanium you collect sends a check, up to a total you choose (at most
+  40 checks). You keep the Raritanium; Archipelago's own Raritanium items don't count.
 - **DeathLink (option):** your deaths are sent, and a death from someone else sets Ratchet's HP to 0 (the client
   writes it in the game's memory, on Windows).
 - **Goal:** defeat Emperor Nefarious, or collect a number of Gold Bolts.
@@ -75,7 +77,7 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 | Ratchet & Clank: Rift Apart | v3.630.1.0: Steam (the build RatchetRA supports), or Epic Games Store with [`epic/rando_give.dll`](epic/README.md) |
 | rivet_hook | 2.0.1 (2.0.0 also works) |
 | RatchetRA | v0.75 full release (kit 10.0.39) |
-| Archipelago | 0.6.9 or newer |
+| Archipelago | 0.6.8 or newer |
 
 ## Known limits
 

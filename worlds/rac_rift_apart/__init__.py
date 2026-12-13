@@ -216,6 +216,7 @@ class RiftApartWorld(World):
             "death_link": bool(self.options.death_link),
             "weapon_level_checks": self.options.weapon_level_checks.value,
             "hero_level_checks": self.options.hero_level_checks.value,
+            "raritanium_checks": self.options.raritanium_checks.value,
             "progressive_weapons": self.options.progressive_weapons.value,
             # Progressive copies of each weapon ("weapon:enforcer" -> 6): copy k < steps caps it at level k
             "progressive_steps": {weapon: steps(self, weapon) for weapon in weapon_keys(self)}

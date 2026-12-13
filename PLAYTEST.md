@@ -89,6 +89,7 @@ own client) or the server's admin tools. Change the YAML to:
 | C4 | Die (fall off a ledge) | The client says `DeathLink: Sending death to your friends...` once | |
 | C5 | Kill the other DeathLink player | Ratchet dies (after respawning, if he had just died), `DeathLink: <name> died` shows, and the client says `Ratchet's HP is set to 0`. It does **not** send that death back | |
 | C6 | `/report` | The `shop checks and DeathLink` section lists the purchase, your deaths and the DeathLink kill | |
+| C7 | With `raritanium_checks`, collect Raritanium until `/game` passes 25 | `Archipelago: 25 Raritanium collected`, and the client sends a check. A Raritanium item from Archipelago doesn't move `/game`'s count | |
 
 ## Optional: Universal Tracker
 

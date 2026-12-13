@@ -9,7 +9,7 @@
   scripting RatchetRA runs on.
 - [RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA/releases) **v0.75, the full Player Release** (not the
   Lite download: Lite has no DLL and no companion).
-- [Archipelago](https://github.com/ArchipelagoMW/Archipelago/releases) 0.6.9 or newer.
+- [Archipelago](https://github.com/ArchipelagoMW/Archipelago/releases) 0.6.8 or newer.
 - From [APRiftApart](https://github.com/AyxGit/APRiftApart): `rac_rift_apart.apworld` and `20_ap_bridge.lua`, from
   its releases page, or built from the repository with `python tools/build_apworld.py` (both land in `dist`).
 
