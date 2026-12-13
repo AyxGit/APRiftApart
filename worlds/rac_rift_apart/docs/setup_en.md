@@ -2,34 +2,33 @@
 
 ## What you need
 
-- Ratchet & Clank: Rift Apart on PC, version **3.630.1.0**, from Steam or the Epic Games Store. The Epic version also
-  needs `epic/rando_give.dll` from APRiftApart (see step 2).
+- Ratchet & Clank: Rift Apart on PC, version **3.630.1.0**, from Steam or the Epic Games Store.
 - [rivet_hook](https://github.com/neptuwunium/rivet_hook/releases) 2.0.1 (2.0.0 also works). Download
   `rivet_hook-release-vs.zip`: the smaller `rivet_loader-release-vs.zip` has a `rivet_hook.dll` without the Lua
   scripting RatchetRA runs on.
-- [RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA/releases) **v0.75, the full Player Release** (not the
-  Lite download: Lite has no DLL and no companion).
 - [Archipelago](https://github.com/ArchipelagoMW/Archipelago/releases) 0.6.8 or newer.
-- From [APRiftApart](https://github.com/AyxGit/APRiftApart): `rac_rift_apart.apworld` and `20_ap_bridge.lua`, from
-  its releases page, or built from the repository with `python tools/build_apworld.py` (both land in `dist`).
+- `APRiftApart-<version>.zip` from the [APRiftApart releases](https://github.com/AyxGit/APRiftApart/releases). It
+  holds everything else: [RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA) v0.75 (MegaRay's randomizer
+  that APRiftApart runs on, MIT licence), its helper DLL for Steam and a build of it for Epic, the bridge, the
+  apworld and an installer. (To build it from the repository: `python tools/build_package.py <RatchetRA v0.75
+  player release zip>`, into `dist`.)
 
 ## Install
 
 1. **Back up your saves**: `Documents\Ratchet & Clank - Rift Apart`.
-2. **Install rivet_hook and RatchetRA** by following
-   [RatchetRA's installation guide](https://github.com/ultramegaray0-lgtm/RatchetRA/blob/main/DOCUMENTATION/INSTALLATION.md).
-   Play a few minutes of a normal RatchetRA seed to make sure it works before adding Archipelago.
+2. **Install rivet_hook**: copy `hid.dll` and `rivet_hook.dll` from its zip into the game folder (the one with
+   `RiftApart.exe`), make a folder named `mods` there, start the game once to the main menu and quit. If the game
+   crashes at start, use `hid_win10.dll` instead, renamed to `hid.dll`.
+3. **Run the installer**: extract `APRiftApart-<version>.zip`, close the game and double-click
+   `Install-APRiftApart.bat`. It finds the game (Steam or Epic) and Archipelago, backs up every file it replaces into
+   `<game folder>\APRiftApart_backup\`, puts RatchetRA's scripts and the bridge in `scripts`, the right
+   `rando_give.dll` for your store next to the exe, RatchetRA's `rivet.toml` if yours lacks a setting it needs, and
+   the apworld in Archipelago's `custom_worlds`. It asks for a folder it can't find.
 
-   **Epic Games Store version:** RatchetRA's `rando_give.dll` only accepts the Steam exe. Copy
-   [`epic/rando_give.dll`](https://github.com/AyxGit/APRiftApart/tree/main/epic) from APRiftApart into the game
-   folder (`C:\Program Files\Epic Games\RatchetClank` by default), replacing RatchetRA's. `rivet.log` in the game
-   folder then says `direct delivery: helper at 7FEF00000000: ready`.
-3. **Add the bridge**: copy `20_ap_bridge.lua` into the game's `scripts` folder, next to RatchetRA's
-   `01_rando_data.lua` ... `17_rando_omega.lua`.
-4. **Check RatchetRA's settings** in `scripts\04_rando_settings.lua`: `seed` must be `"random"` (the default). The
-   Archipelago client chooses the seed. The other settings that matter for Archipelago are overridden by the bridge.
-   RatchetRA's `rivet.toml` already turns on the scripts and the pipe bridge the client needs.
-5. **Install the world**: double-click `rac_rift_apart.apworld`, or copy it into Archipelago's `custom_worlds` folder.
+   By hand instead: copy the package's `GAME_FOLDER` contents into the game folder, `helpers\steam\rando_give.dll`
+   or `helpers\epic\rando_give.dll` next to `RiftApart.exe`, and `rac_rift_apart.apworld` into `custom_worlds`.
+4. RatchetRA's companion window (`Start-Companion.bat`) is not needed and not included: the Archipelago client saves
+   RatchetRA's progress itself. If you have it from an earlier install, don't run both.
 
 ## Make your YAML
 

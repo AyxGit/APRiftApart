@@ -64,10 +64,11 @@ options is in the [game page](worlds/rac_rift_apart/docs/en_Ratchet%20&%20Clank%
 
 See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 
-1. Install rivet_hook and RatchetRA's **full** player release (not Lite) and check that RatchetRA works on its own.
-   On the Epic Games Store version, replace RatchetRA's `rando_give.dll` with [`epic/rando_give.dll`](epic/README.md).
-2. Copy `lua/20_ap_bridge.lua` into the game's `scripts` folder.
-3. Put `rac_rift_apart.apworld` in Archipelago's `custom_worlds` folder, generate with your YAML, and host.
+1. Install rivet_hook (not included).
+2. Extract `APRiftApart-<version>.zip` and run `Install-APRiftApart.bat`. The package bundles RatchetRA v0.75 (MIT),
+   its helper for Steam and our Epic build, the bridge and the apworld; the installer picks the helper for your
+   store and backs up what it replaces. Build the package with `python tools/build_package.py <RatchetRA zip>`.
+3. Generate with your YAML, and host.
 4. Open **Ratchet & Clank: Rift Apart Client** from the Archipelago Launcher, connect, then start the game and choose
    **New Game**. RatchetRA's companion isn't needed: the client saves its progress.
 
