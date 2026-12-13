@@ -200,6 +200,52 @@ and the equipment count was zero. A manual grant produced weapon type 1010 and o
 equipment entry. Removing it brought the count back to zero without a vendor check.
 During a rescan the audit can still show an older observation until the record is readable.
 
+## Arrival audit across all 14 visits
+
+The December 13 audit compared the active Epic checkpoint catalog with the 14 campaign visits.
+All visit IDs, primary mission IDs and the listed checkpoints matched. Run
+`python tools/audit_arrivals.py` with the game open and a seed loaded to repeat the read-only
+comparison. It does not fly, restart a checkpoint or touch the save.
+
+The distances below are straight lines between rounded checkpoint coordinates from Epic 3.630.1.0
+level data. They measure separation in game units. They cannot establish whether a path is open.
+The comparison point is a candidate for testing an interrupted visit, including intentional
+post-mission pads. A large distance by itself never authorizes a warp.
+
+| Visit | Opening compared with | Separation | What to check on a real flight |
+|---|---|---:|---|
+| `corson_intro` | Scripted parade | — | Take the wrench before the skip. No ship return during the intro. |
+| `nefcity_1` | City start and ship pad | 107 | Early cockpit access is intentional. Verify the Bazaar route after returning. |
+| `sargasso_1` | Crash site and factory pad | 691 | Observed mismatch. Verify the restart restores control, combat and the next objective. |
+| `scarstu_1` | Default start and ship | 3 | Check the pub exit separately after the meeting. |
+| `savali_1` | Start and first landing | 11 | Check the village objective before leaving the pad. |
+| `blizar_1` | Destroyed and intact landing pads | Different areas | Confirm the destroyed dimension and first crystal. Similar coordinates can hide a wrong dimension. |
+| `torren_1` | Registered start and landing | 0 | Both use the same catalog entry. Verify the first route into town. |
+| `cordelion_1` | Landed and start | 0 | Verify the station entrance and first dimension change. |
+| `scarstu_2` | Visit 02B landing and ship | 3 | Verify the second meeting is active. |
+| `ardolis_1` | After the opening scene and start | 19 | Confirm the route to Pierre. |
+| `sargasso_2` | Mining platform and factory pad | 300 | Verify the invasion encounter starts at the platform. Never send this visit to the crash site. |
+| `savali_2` | Second start and first landing | 901 | Verify the Archives objective and route after regrouping. |
+| `viceron_1` | Prison start and post-mission pad | 1,060 | Verify the first approach to the prison. Preserve the later pad after the rescue. |
+| `finale` | Scripted Megalopolis arrival | — | Confirm no ship intervention during the finale. |
+
+For comparison, the [Sargasso map](https://guides4gamers.com/ratchet-and-clank-rift-apart/maps/sargasso/)
+marks two pads. The [Viceron collectible guide](https://ratchetandclank.fandom.com/wiki/Rift_Apart_gold_bolt_locations#Viceron)
+describes a different landing area on return visits. The [Savali return walkthrough](https://www.gamepressure.com/ratchet-clank-rift-apart/archives-and-starting-the-machinery/z5e952)
+starts with the route to the Archives. Confirm the [Blizar Prime dimension](https://ratchetandclank.fandom.com/wiki/Find_Phase_Quartz)
+from the environment as well as the checkpoint name.
+
+The [arrival tests](tests/test_arrivals.py) replay the opening, alternate landing and completed
+visit for each row. The parade and finale stay scripted in all three cases. The tests supply the
+active objective and stub out mission activation. They verify the bridge's recovery decisions,
+not actual ship availability or traversal. Only the first Sargasso mismatch is confirmed in play.
+The Clank puzzle is a second mission on that visit with no separate ship arrival.
+
+For each unverified route, record `/stuck` at the first playable checkpoint, use `/ship` before
+the first objective changes where possible, fly back and compare another snapshot. Verify movement,
+enemies and the next objective. Repeat once after the story unlocks the normal ship. Keep each
+reference with the observed result so that a correct landing is never treated as a softlock.
+
 ## Resuming a first visit
 
 On the Epic debug slot an interrupted Sargasso opening landed at the factory pad near
@@ -246,6 +292,9 @@ check and 18 open locations. Simulated completion events on an isolated AP serve
 confirmed all 19 story IDs with automatic release and collection disabled. The six legacy
 side locations still had their assigned visit fallbacks with arena checks off. A second replay
 with independent checks enabled verified 19 story and six side acknowledgements separately.
+The installed 0.4.8 world generated a fresh two-player seed. Both slots received independent
+triggers directly from slot data. All 22 changed locations across the two slots contained
+non-progression items. Replaying the first slot against a local server confirmed all 25 IDs.
 Epic recognized all six side mission IDs. The Bazaar objective sequence was seen live.
 Confirm the remaining objective sequences and actual mission finishes in gameplay.
 

@@ -74,6 +74,8 @@ Normal revisits, later objectives and story rifts keep the game's destination. I
 the opening checkpoint but leaves you on the ship pad, the bridge requests **Restart from Last
 Checkpoint** once. This can discard progress since that checkpoint. If the request has no effect,
 use the same command in the pause menu. The automatic request still needs a live Epic test.
+See the [arrival audit](PLAYTEST.md#arrival-audit-across-all-14-visits) for the 14 visit comparisons
+and the routes still awaiting live tests.
 
 If you're stuck, type **`/stuck`** in the Rift Apart client. You can add a short note, for example
 `/stuck Sargasso landed at the factory`. Keep the game open and send the printed **Rift stuck**

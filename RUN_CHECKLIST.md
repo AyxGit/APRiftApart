@@ -23,6 +23,10 @@ cover only the result stated. An open box can mean a live retest is still needed
   target. `/ship` returned to Ratchet in the city cockpit with the Bazaar still active and level bits zero.
 - [x] Compare all 14 starting characters with the [mission catalog](PLAYTEST.md#character-by-story-visit)
   and test each hero request in the Lua harness against the generated AP world.
+- [x] Compare all 14 visits with the live Epic checkpoint catalog and replay 42 landing
+  scenarios. See the [arrival audit](PLAYTEST.md#arrival-audit-across-all-14-visits).
+- [ ] Test Viceron's first return before the rescue, Sargasso's invasion platform, the
+  Savali return and Blizar's destroyed dimension. Verify the next objective and combat.
 - [ ] Check dialogue on a fresh first Scarstu landing and walk through the automatic exit after the meeting.
 - [ ] Verify the remaining ten visits on Epic. Prioritize the partner change at the second pub visit,
   Rivet's solo arrival on Viceron and reloads during the character switches on Savali and in the finale.
