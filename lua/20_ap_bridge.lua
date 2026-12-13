@@ -39,7 +39,7 @@
 
 AP_BRIDGE = AP_BRIDGE or {}
 local A = AP_BRIDGE
-A.VERSION = "0.4.1"
+A.VERSION = "0.4.2"
 A.PROTOCOL = 4
 A.WRITTEN_FOR_KIT = "10.0.39"       -- RatchetRA v0.75
 
@@ -835,31 +835,51 @@ end
 -- (every A.ECONOMY_EVERY frames)
 A.frames = 0
 -- ------------------------------------------------------------------------------------------------------------
--- planet shuffle (0.4.1). The world's logic is RatchetRA's planet shuffle: planets open with their Coordinates, from
--- Nefarious City as the hub. RatchetRA keeps that OFF until the player presses its 0 key, so an Archipelago seed
--- played the game's own story order instead (seen in the first playtest). The bridge switches it on once per save,
--- through RatchetRA's own switch (RANDO_HUB.set_shuffle): before the parade of a New Game, the hub starts when the
--- parade ends; in a run already past the parade, with the next New Game (RatchetRA never moves a run in progress).
--- The 0 key still turns it off; that choice is kept (R.state.ap_shuffle_set stays, also over a New Game).
+-- planet shuffle (0.4.1, locked on in 0.4.2). The world's logic is RatchetRA's planet shuffle: planets open with
+-- their Coordinates, which come from the multiworld, from Nefarious City as the hub. That is the core loop, so for an
+-- Archipelago seed it is always on. RatchetRA keeps it OFF until the player presses its 0 key; the bridge switches it
+-- on through RatchetRA's own switch (RANDO_HUB.set_shuffle) whenever it finds it off (a fresh save, a restore of an
+-- old one), and refuses to switch it off (the 0 key says so in the game). Before the parade of a New Game, the hub
+-- starts when the parade ends; in a run already past the parade, with the next New Game (RatchetRA never moves a run
+-- in progress).
 -- ------------------------------------------------------------------------------------------------------------
 A.shuffle_note = nil
+A.SHUFFLE_REFUSED = "Archipelago: planet shuffle stays on"
+function A.lock_shuffle()
+  local H = RANDO_HUB
+  if not (H and H.set_shuffle) or H.ap_locked == H.set_shuffle then return end
+  local set_shuffle = H.set_shuffle
+  H.set_shuffle = function(on, why, ...)
+    if not on and A.ready() then
+      log("planet shuffle OFF refused (" .. tostring(why) .. "): planets open with Coordinates from the multiworld")
+      R.say(A.SHUFFLE_REFUSED, { type = "center", sub = "your Coordinates come from the multiworld", duration = 5 })
+      return false
+    end
+    return set_shuffle(on, why, ...)
+  end
+  H.ap_locked = H.set_shuffle
+end
 function A.shuffle_pass()
   local S = R.state
-  if not (A.ready() and S) or S.ap_shuffle_set then return end
-  S.ap_shuffle_set = true
-  R.mark_changed()
+  if not (A.ready() and S) then return end
   local H = RANDO_HUB
   if not (H and H.set_shuffle and H.shuffle_off) then
-    A.shuffle_note = "15_rando_hub.lua is not loaded: the game's own story order is played"
-    log("RANDO-ERROR planet shuffle: " .. A.shuffle_note)
+    if not S.ap_shuffle_set then
+      S.ap_shuffle_set = true
+      A.shuffle_note = "15_rando_hub.lua is not loaded: the game's own story order is played"
+      log("RANDO-ERROR planet shuffle: " .. A.shuffle_note)
+    end
     return
   end
-  if H.shuffle_off() then
-    local ok, err = pcall(H.set_shuffle, true, "Archipelago")
-    A.shuffle_note = ok and "switched on" or ("could not switch it on: " .. tostring(err))
-  else
-    A.shuffle_note = "already on"
+  A.lock_shuffle()
+  if not H.shuffle_off() then
+    if not S.ap_shuffle_set then S.ap_shuffle_set = true; R.mark_changed(); A.shuffle_note = A.shuffle_note or "already on" end
+    return
   end
+  S.ap_shuffle_set = true
+  R.mark_changed()
+  local ok, err = pcall(H.set_shuffle, true, "Archipelago")
+  A.shuffle_note = ok and "switched on" or ("could not switch it on: " .. tostring(err))
   A.trace("planet shuffle", A.shuffle_note)
 end
 function A.shuffle_state()
@@ -867,7 +887,7 @@ function A.shuffle_state()
   if not R.planet_shuffle_on() then return "off" end
   return (R.hub_active and R.hub_active()) and "on" or "waiting"
 end
--- a New Game starts a fresh state: the player's 0-key choice stays (RatchetRA keeps planet_shuffle itself)
+-- a New Game starts a fresh state: ap_shuffle_set stays (RatchetRA keeps planet_shuffle itself)
 local reset_for_new_game = R.reset_for_new_game
 if reset_for_new_game then
   function R.reset_for_new_game(...)

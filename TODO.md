@@ -99,6 +99,22 @@ The two handlers are the same 0xA3 bytes except their rel32 operands: both build
 `AddToInventoryHandle` and `RemoveFromInventoryHandle`. So a "take back" request in `rando_give.dll` is `rg_give`
 with the remove message global, checked against the remove handler's bytes like the add handler is.
 
+Tested live on 3.630.1.0 (Epic, 2026-12-13): one request through the helper with the add message global swapped for
+the remove one (put back right after), and the hero's inventories read before and after:
+
+- **Gadgets:** the count in the hero's `GameGeneralInventory` (+0x2114) drops by one and comes back with a give.
+  Removing an item the hero doesn't hold does nothing.
+- **Weapons:** the count in `GameEquipInventory` (+0x2114) drops by one and the weapon's entry in the list after it
+  is cleared. Giving it back raises `WeaponAddedEvent` again (a give of a weapon the hero holds raises nothing).
+- **Armor:** unchanged (`rivet.vanity_owns` stays true): armor is in the vanity inventory, not reached by this.
+- **Gadgets duplicate:** a give of a gadget the hero already holds adds a SECOND copy (count +1, new item handle).
+  RatchetRA's direct delivery must never send a gadget the hero holds.
+- **Not checked yet:** a weapon given back after a remove comes back as a new entry (`WeaponType` 1004, then 1005):
+  its XP and level are probably reset. Test on a weapon whose level is known before using removal on weapons.
+
+The helper needs a remove kind (its own message global and handler check) instead of the swap; the swap was only for
+the test.
+
 Still to decide or test before building it:
 
 - **Which items.** A story gadget is often needed inside the very mission that gives it (Glitch's first hack), so

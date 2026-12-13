@@ -499,7 +499,7 @@ def test_report_says_what_the_bridge_saw(game: Game) -> None:
     game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=1, CurrentXP=1200)
     receive(game, "access:savali")
     report = game.call("ap_report")
-    assert report.startswith("APRiftApart bridge 0.4.1 (protocol 4)")
+    assert report.startswith("APRiftApart bridge 0.4.2 (protocol 4)")
     assert "state ready, seed " + SEED in report
     assert "WeaponLevelUpEvent: 1 seen (last: CurrentXP=1200, NewLevel=1, PrevLevel=0, WeaponName=WEAPON_ENFORCER)" \
         in report
@@ -828,17 +828,25 @@ def test_planet_shuffle_is_switched_on(game: Game) -> None:
     assert "planet shuffle" in game.call("ap_report")
 
 
-def test_planet_shuffle_off_by_the_player_stays_off(game: Game) -> None:
+def test_planet_shuffle_cannot_be_switched_off(game: Game) -> None:
     game.frame(40)
-    game.eval("RANDO_HUB.set_shuffle(false, 'the 0 key')")
+    assert game.eval("RANDO_HUB.set_shuffle(false, 'the 0 key')") is False
     game.frame(40)
-    assert game.eval("RANDO.state.planet_shuffle") is None
-    assert status(game)["shuffle"] == "off"
-    # also over a New Game: the player's choice stays
+    assert game.eval("RANDO.state.planet_shuffle") is True
+    assert status(game)["shuffle"] in ("waiting", "on")
+    assert any("planet shuffle OFF refused" in line for line in game.logs)
+    # also over a New Game
     game.eval("RANDO.reset_for_new_game('the prologue started')")
     game.frame(40)
-    assert game.eval("RANDO.state.ap_shuffle_set") is True
-    assert game.eval("RANDO.state.planet_shuffle") is None
+    assert game.eval("RANDO.state.planet_shuffle") is True
+
+
+def test_planet_shuffle_found_off_is_switched_back_on(game: Game) -> None:
+    game.frame(40)
+    game.eval("(function() RANDO.state.planet_shuffle = nil end)()")   # an old save restored with it off
+    assert status(game)["shuffle"] == "off"
+    game.frame(40)
+    assert game.eval("RANDO.state.planet_shuffle") is True
 
 
 def test_planet_shuffle_set_in_an_old_save_once_restored() -> None:

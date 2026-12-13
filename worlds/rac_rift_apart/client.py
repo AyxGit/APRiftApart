@@ -79,8 +79,7 @@ ECONOMY_HELP = {
 SHUFFLE_HELP = {
     "on": "on: planets open with their Coordinates, Nefarious City is the hub",
     "waiting": "on, starting with your next New Game (the hub starts once the opening parade is over)",
-    "off": "OFF: the game's own story order is played, which the seed's logic doesn't expect. "
-           "Press 0 in the game to turn it back on (it starts with your next New Game)",
+    "off": "OFF for a moment: the bridge switches it back on (it starts with your next New Game)",
     "unknown": "not reported by the game",
 }
 
@@ -439,8 +438,8 @@ class RiftApartContext(CommonContext):
                            "parade, so it keeps the game's own story order. Start a New Game for this slot to play "
                            "the planets in any order (your items come again, checks already sent stay sent).")
         else:
-            logger.warning("Planet shuffle is OFF: the game's own story order is played, which this seed's logic "
-                           "doesn't expect. Press 0 in the game to turn it on; it starts with your next New Game.")
+            logger.warning("Planet shuffle reads OFF: the bridge switches it back on (an Archipelago seed always "
+                           "plays with it). If this stays, send a /report.")
 
     async def playtest_requests(self, status: dict[str, str]) -> None:
         """/debug and /report, whatever state the game is in (a report is most useful when something is stuck)."""

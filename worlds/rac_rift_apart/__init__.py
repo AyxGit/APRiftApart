@@ -17,7 +17,7 @@ from .locations import LOCATION_GROUPS, LOCATION_NAME_TO_ID, LOCATIONS, SEGMENTS
 from .options import RiftApartOptions
 from .regions import create_regions, set_completion
 
-WORLD_VERSION = "0.4.1"
+WORLD_VERSION = "0.4.2"
 
 
 def launch_client(*args: str) -> None:

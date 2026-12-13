@@ -68,10 +68,9 @@ The client saves RatchetRA's progress itself (from 0.4.1), to the same files Rat
 (`rando_companion\randomizer_saves` in the game folder), so you don't need `Start-Companion.bat` any more. If you'd
 rather keep using it, type `/companion off`; don't run both at once.
 
-Planet shuffle (RatchetRA's 0 key) is switched on for you: after the opening parade of a New Game, Nefarious City is
-your hub and planets open as their Coordinates arrive. A save that is already past the parade keeps the game's own
-story order until you start a New Game for the slot. Turning it off with the 0 key is allowed, but the seed's logic
-expects it on.
+Planet shuffle is always on for an Archipelago seed: after the opening parade of a New Game, Nefarious City is your
+hub and planets open as their Coordinates arrive from the multiworld. RatchetRA's 0 key can't turn it off. A save
+that is already past the parade keeps the game's own story order until you start a New Game for the slot.
 
 The client log tells you what it is waiting for. Useful commands:
 
@@ -109,7 +108,7 @@ The client log tells you what it is waiting for. Useful commands:
 | `RatchetRA's scripts are not loaded` | Install RatchetRA's full release (see step 2). |
 | `the game has a different seed loaded` | Set `seed = "random"` in `04_rando_settings.lua` and restart the game. Started a different slot? Restart the game before switching. |
 | `waiting for this seed's saved progress to be restored` | The client restores it once it finds the game; `/companion` says why it can't. With `/companion off`, start `Start-Companion.bat`. Or type `/unsaved`. |
-| `Planet shuffle is OFF` / `starts with your next New Game` | Press 0 in the game (if it's off), then start a New Game for this slot. |
+| `Planet shuffle is OFF` / `starts with your next New Game` | Start a New Game for this slot. If it still reads OFF, send a `/report`. |
 | `RatchetRA could not make the seed` | Look in rivet_hook's log for `RANDO-SEED` lines and report them. |
 
 If items only ever arrive on Nefarious City, look in `rivet.log` for `direct delivery`. `refused this exe (nothing

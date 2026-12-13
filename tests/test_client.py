@@ -208,10 +208,10 @@ def test_client_debug_and_report(world, tmp_path) -> None:
         reports = list(tmp_path.glob("RiftApart_report_*.txt"))
         assert len(reports) == 1
         text = reports[0].read_text(encoding="utf-8")
-        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.1 (protocol 4)")
+        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.2 (protocol 4)")
         assert "server not connected" in text
         assert "slot options: " in text and "bolt_multiplier=2" in text
-        assert "APRiftApart bridge 0.4.1 (protocol 4)" in text
+        assert "APRiftApart bridge 0.4.2 (protocol 4)" in text
         assert "state waiting" in text
         assert not ctx.want_report
 
