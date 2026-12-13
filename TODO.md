@@ -41,6 +41,9 @@ the Cordelion boss, the Zordoom warden; Emperor Nefarious is the goal), or for e
   `IsSkipping`. `BossPhaseChangeEvent` has no fields. There is no general "boss defeated" event.
 - Needed: the mission and objective names of each boss fight: watch `MissionObjectiveCompleteEvent` through a
   playthrough (or at least each boss). `IsSkipping` must be false for a check.
+- Being gathered (0.4.1): the bridge records every objective the game reports done (`ObjectiveStateChangedEvent`,
+  state 2) in the save, in order, and `/report` lists them. One playthrough's report gives the list objective checks
+  need, with the visit each belongs to.
 
 ## Raritanium
 
@@ -74,3 +77,35 @@ There is no Spybot or Lorb event class, only the generic `Pickup*` and `SceneObj
 Hero level checks stop at 20 (`HERO_MAX_LEVEL` in `tools/build_data.py`) because the normal-mode level cap
 (`HeroLevelConfig.NormalModeLevelCap`) has not been read. Needed: that config field (`config.get`), or the level at
 which Ratchet stops levelling.
+
+# TODO: the game's own copies of items
+
+The first playtest found the game still giving its own items: the story's gadgets (Glitch on Nefarious City), and
+with `shop_checks` Ms. Zurkon's weapons as bought. RatchetRA gives randomized items but never takes the game's own
+copies away (its logic counts only the items it gave), so the player owns both.
+
+## Taking an item back: found in the exe, not built
+
+The game has a script action `RemoveFromInventoryAction`, the mirror of the `AddToInventoryAction` RatchetRA's helper
+DLL imitates. Found through RTTI on 3.630.1.0 (Epic RVAs; Steam = Epic + 0x29050 for data, per `epic/README.md`):
+
+| | handler (vtable slot 10) | message global (`SendMessage`'s type) |
+|---|---|---|
+| `AddToInventoryAction` | 0x870FE0 (Steam 0x86CB90) | 0x6008568 (Steam 0x60315B8) |
+| `RemoveFromInventoryAction` | 0x871260 | 0x6008840 (Steam 0x6031890) |
+
+The two handlers are the same 0xA3 bytes except their rel32 operands: both build `{ u64 item config id, u32 count }`
+(0xC bytes) and call the same `SendMessage` (Epic 0x1B7FC80) to the same player actors. The message types are named
+`AddToInventoryHandle` and `RemoveFromInventoryHandle`. So a "take back" request in `rando_give.dll` is `rg_give`
+with the remove message global, checked against the remove handler's bytes like the add handler is.
+
+Still to decide or test before building it:
+
+- **Which items.** A story gadget is often needed inside the very mission that gives it (Glitch's first hack), so
+  taking it back can block that mission. Each item needs a rule: take back at once, take back when its mission ends,
+  or never. Coordinates and Phantom Dash-type abilities stay.
+- **Telling the game's copy from Archipelago's.** `GadgetItemAddedEvent` / `WeaponAddedEvent` for an item the slot
+  hasn't received, with no RatchetRA delivery of it in flight.
+- **Weapons from Ms. Zurkon** (`shop_checks`): take the weapon back after the purchase, so buying is only a check.
+- **In the game:** that the message removes the item from the menus and the weapon wheel and keeps it out of the save,
+  and what happens to a weapon's XP and upgrades.
