@@ -42,11 +42,34 @@ the Cordelion boss, the Zordoom warden; Emperor Nefarious is the goal), or for e
 - Needed: the mission and objective names of each boss fight: watch `MissionObjectiveCompleteEvent` through a
   playthrough (or at least each boss). `IsSkipping` must be false for a check.
 
-## Raritanium milestones (low priority)
+## Raritanium
 
-- Seen so far: `GainRaritaniumEvent` has `NewRaritanium` and `TotalRaritanium`, but nothing says which deposit or
-  enemy it came from, so only totals ("50 Raritanium collected", "100", ...) are possible, which is grindy.
-- Needed: whether `TotalRaritanium` is the amount held (drops when spending) or the amount ever collected.
+Read in the game on 2026-12-12 (two pickups):
+
+- `GainRaritaniumEvent` (broadcast) has `NewRaritanium` (1, then 2) and `TotalRaritanium` (9, then 10), no position
+  and nothing about where it came from. It arrives about 100 frames after the pickup, as the crystal flies to you.
+- `PickupEvent` comes first, with `ItemConfig` (Raritanium was 10808538780173758249; the other pickups around it,
+  10699924995821514084, were most likely Bolts), the pickup's position in the level, and `Pickup`, a handle that
+  changes every game session.
+
+So two kinds of check are possible:
+
+- **Totals, buildable now:** "Raritanium: 25 collected", "50", ... The bridge can add up `NewRaritanium` itself, so it
+  doesn't matter whether `TotalRaritanium` is what you hold or what you ever collected. Grindy, so an option.
+- **Each deposit, a big job:** a deposit is a fixed place, so planet + position of the Raritanium `PickupEvent` could
+  name it, but enemies drop Raritanium too, at random places. Needed: whether something tells a deposit's crystals
+  from an enemy's (what broke just before), and a recording of every deposit on every planet.
+
+## DeathLink: receiving a death
+
+Not a check, but it needs readings too. A `DamageRequest` of 1,000,000 queued to the hero arrives and does nothing,
+and a real hit (an explosive crate, 2026-12-12) sent no `DamageRequest`, `DamagePacket`, `DamageEvent` or
+`HealthChangedEvent` for the hero at all, so the game's damage can't be imitated with events.
+
+- Next: find the hero's health in memory, as the shop descriptions were found: scan for a value that drops with each
+  hit and comes back with a health pickup (the hero configs, `SharedHeroConfig` / `UniqueHeroConfig`, may give the
+  maximum), then have the client write 0 there. Or try `HeroRequestRespawnEvent` / `HeroFallingRespawnEvent`, which
+  might send Ratchet back to a checkpoint as a fall does: not a death, but a penalty.
 
 ## Spybots and Lorbs: let them hold progression
 

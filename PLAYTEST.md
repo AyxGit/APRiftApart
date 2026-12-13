@@ -87,7 +87,7 @@ own client) or the server's admin tools. Change the YAML to:
 | C3 | Buy the Enforcer | You get the Enforcer, `Archipelago: Ms. Zurkon's Enforcer`, and the client sends a check | |
 | C3b | Receive one of her weapons you haven't bought (its item, or a first Progressive copy) | Her shop shows it with a tick, and the client has already sent its check (`/game` counts it) | |
 | C4 | Die (fall off a ledge) | The client says `DeathLink: Sending death to your friends...` once | |
-| C5 | Kill the other DeathLink player | Ratchet dies once, after respawning if he had just died. The client does **not** send that death back | |
+| C5 | Kill the other DeathLink player | `DeathLink: <name> died` shows. Ratchet does **not** die yet (known: the kill doesn't work), and the client does **not** send a death back | |
 | C6 | `/report` | The `shop checks and DeathLink` section lists the purchase, your deaths and the DeathLink kill | |
 
 ## Optional: Universal Tracker

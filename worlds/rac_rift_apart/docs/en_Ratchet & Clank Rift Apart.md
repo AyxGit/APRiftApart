@@ -90,8 +90,10 @@ can reach) sends, cheapest first; `/shop` lists it any time.
 
 ## DeathLink
 
-With `death_link`, when Ratchet or Rivet dies, everyone else on DeathLink dies too, and the other way around. A death
-that arrives while you are respawning waits until you are back.
+With `death_link`, when Ratchet or Rivet dies, everyone else on DeathLink dies too. **The other way around doesn't
+work yet:** a death from someone else shows a message (`DeathLink: <name> died`), but Ratchet doesn't die. The game
+ignores the deadly damage event the bridge sends (tried on 2026-12-12), and its own damage doesn't go through events
+at all; killing him will need his health found in the game's memory.
 
 ## Multipliers
 
@@ -137,7 +139,7 @@ name of the player who found them.
 | `hero_xp_multiplier` | 1 | Multiplies hero XP (1-10); hero levels raise your maximum health |
 | `shop_checks` | off | Buying each of Ms. Zurkon's 16 weapons is a location (see above) |
 | `shop_progression_max_price` | 10000 | With `shop_checks`: her weapons up to this price may hold items someone needs (0-40000; `none`, `cheap`, `all`) |
-| `death_link` | off | Deaths are shared with everyone else on DeathLink |
+| `death_link` | off | Your deaths go to everyone else on DeathLink (theirs only show a message for now) |
 
 ## Is there anything I should know?
 
@@ -153,8 +155,7 @@ as normal and only their level checks wait). The client's `/game` command says w
 active.
 
 The 0.4.0 options are new too. The purchase, shop and death events they listen for have been watched in the game,
-but no seed has used them yet, and how DeathLink kills you (it sends Ratchet a deadly damage event) has not been seen
-working. The client's `/game` command shows both options' state.
+but no seed has used them yet. Receiving a DeathLink doesn't kill you yet (see DeathLink above). The client's `/game` command shows both options' state.
 
 Weapon XP items (`weapon_xp_percent`) are given the way RatchetRA gives its own XP rewards: to an Omega weapon you
 hold first, otherwise to the weapon you hold with the least XP. Whether the level shown follows at once or at the

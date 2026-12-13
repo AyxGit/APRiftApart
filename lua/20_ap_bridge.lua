@@ -577,7 +577,10 @@ end
 -- Your deaths: PlayerDeathEvent (seen in the game: one per death, sent by the hero), counted in A.dl.deaths for the
 -- client (ap_status deaths=). Someone else's: the client calls ap_kill, which sends the hero a DamageRequest far
 -- above any health (rivet.queue_event). The death that follows is not counted, so it is not sent back.
--- NOT VERIFIED IN THE GAME YET: that the hero dies of that DamageRequest.
+-- TRIED IN THE GAME (2026-12-12, 3.630.1.0 Epic): IT DOES NOT KILL. The request reached the hero (event.captures:
+-- target the hero, Amount 1000000) and nothing followed: no DamagePacket, DamageEvent, DamageIgnoredEvent or death.
+-- A real hit (an explosive crate) sent none of those events either: the game's damage is direct calls, not events.
+-- So a DeathLink only shows its message for now; the kill needs the hero's health found in memory (TODO.md).
 A.DEATHLINK_GRACE = 600          -- frames after a DeathLink kill whose death is not sent back (about 10 s)
 A.RESPAWN_FRAMES = 600           -- frames after a death before a DeathLink kill is tried (the respawn)
 A.KILL_EVENT = "DamageRequest"
