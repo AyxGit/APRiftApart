@@ -131,8 +131,8 @@ async def play_a_session(world) -> None:
     assert any("Sent" in n and "Bob" in n for n in game.notices + game.logs)
 
     # level-ups are checks too
-    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=1, NewLevel=3)
-    game.fire("HeroLevelUpBeginEvent", Level=2)
+    game.fire("WeaponLevelUpEvent", WeaponName="ProtoShotgun", PrevLevel=0, NewLevel=2)   # counted from 0
+    game.fire("HeroLevelUpBeginEvent", Level=1)
     await ctx.tick()
     names = {world.RiftApartWorld.location_id_to_name[i] for i in ctx.sent_checks}
     assert {"Enforcer: Level 2", "Enforcer: Level 3", "Hero Level 2"} <= names

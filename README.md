@@ -79,9 +79,12 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 - Two Gold Bolts need the speetle or the dragon mount, which RatchetRA does not model; they only hold
   non-progression items.
 - Ms. Zurkon's weapon shop is closed (RatchetRA's `shop_weapons = 0`), because its stock would bypass the item pool.
-- The 0.2.0 options (level checks, progressive weapon caps, multipliers) and 0.3.0's weapon XP items use game
-  events, a config and weapon XP that nobody has driven through rivet_hook yet. The level cap holds a weapon's XP back through RatchetRA's weapon records:
-  whether the level shown drops back at once is not known. rivet_hook cannot reach the game's own XP table
+- The level-up events the level checks use have been watched in the game (Epic version): they name the weapon in a
+  way the bridge matches, and count levels from 0 where the game's screens count from 1, which the bridge allows for.
+  No seed has been played with them yet. The rest of the 0.2.0 options (progressive weapon caps, multipliers) and
+  0.3.0's weapon XP items use a config and weapon XP that nobody has driven through rivet_hook yet. The level cap
+  holds a weapon's XP back through RatchetRA's weapon records: whether the level shown drops back at once is not
+  known. rivet_hook cannot reach the game's own XP table
   (`WeaponConfig.LevelList` is an array of structs), so the cap cannot be set there.
 - Without RatchetRA's companion, progress is not saved between game sessions (`/unsaved` in the client starts
   anyway).

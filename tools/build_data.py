@@ -74,7 +74,8 @@ FILLER = [
 ]
 
 # Level-up locations, Archipelago's own (RatchetRA has none). The game reports them with WeaponLevelUpEvent
-# (WeaponName, NewLevel) and HeroLevelUpBeginEvent (Level); see lua/20_ap_bridge.lua.
+# (WeaponName, NewLevel) and HeroLevelUpBeginEvent (Level), both counted from 0: the bridge adds 1 to match the
+# game's screens and these locations; see A.shown_level in lua/20_ap_bridge.lua.
 WEAPON_MAX_LEVEL = 5            # without Omega; Omega weapons go on to 10, which are not locations
 HERO_MAX_LEVEL = 20             # the game's normal-mode cap (HeroLevelConfig.NormalModeLevelCap) is not known yet
 

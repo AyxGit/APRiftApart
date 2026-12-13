@@ -115,8 +115,9 @@ This integration is new and has not yet been played through. The game needs rive
 and only version 3.630.1.0 is supported: Steam, or the Epic Games Store with APRiftApart's rebuilt helper DLL. See the
 setup guide.
 
-The 0.2.0 options rely on parts of the game nobody has tried through rivet_hook yet: the level-up events, the economy
-config the multipliers write, and the weapon XP the level cap holds back (it works through RatchetRA's weapon records,
+The level-up events have been watched in the game: they name the weapon in a way the bridge matches, and count levels
+from 0 where the game's screens count from 1, which the bridge allows for. The rest of the 0.2.0 options rely on parts
+of the game nobody has tried through rivet_hook yet: the economy config the multipliers write, and the weapon XP the level cap holds back (it works through RatchetRA's weapon records,
 and until RatchetRA has found them, weapons level as normal and only their level checks wait). The client's `/game`
 command says whether the multipliers and caps are active.
 

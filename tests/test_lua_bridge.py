@@ -177,12 +177,13 @@ def checks(game: Game) -> list[str]:
 
 
 def test_weapon_level_up_is_a_check(game: Game) -> None:
-    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=1, NewLevel=2)
+    # the events count levels from 0: NewLevel=1 is level 2 on the game's screens
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=1)
     assert checks(game) == ["weaponlevel:enforcer:2"]
     assert status(game)["checked"] == "1"
     assert status(game)["levels"] == "1"
     # a level-up the bridge missed (scripts installed late) is counted with the next one
-    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=3, NewLevel=4)
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=2, NewLevel=3)
     assert checks(game) == ["weaponlevel:enforcer:2", "weaponlevel:enforcer:3", "weaponlevel:enforcer:4"]
     # nothing is paid for it: no RatchetRA item, no currency
     assert game.eval("next(RANDO.state.inventory)") is None
@@ -191,8 +192,8 @@ def test_weapon_level_up_is_a_check(game: Game) -> None:
 
 def test_weapon_names_the_game_uses(game: Game) -> None:
     """Event names are matched like RatchetRA matches its purchase events (WEAPON_MRFUNGI is mr_fungi)."""
-    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_MRFUNGI", NewLevel=2)
-    game.fire("WeaponLevelUpEvent", WeaponName="Blackhole Storm", NewLevel=2)
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_MRFUNGI", NewLevel=1)
+    game.fire("WeaponLevelUpEvent", WeaponName="Blackhole Storm", NewLevel=1)
     assert {"weaponlevel:mr_fungi:2", "weaponlevel:blackhole_storm:2"} <= set(checks(game))
 
 
@@ -202,8 +203,25 @@ def test_unknown_weapon_level_up_is_logged(game: Game) -> None:
     assert any("unknown weapon" in line for line in game.logs)
 
 
+def test_level_ups_as_the_game_sent_them(game: Game) -> None:
+    """The fields recorded in the game (3.630.1.0, Epic): the events count levels from 0, the screens from 1."""
+    # the Burst Pistol going from level 2 to level 3 on screen (its level 2 happened before the recording)
+    game.fire("WeaponLevelUpEvent", WeaponName="BurstPistol", PrevLevel=1, NewLevel=2, CurrentXP=63613,
+              ItemHandle=6391062)
+    # the Enforcer, bought at Ms. Zurkon at level 1, reaching level 2
+    game.fire("WeaponLevelUpEvent", WeaponName="ProtoShotgun", PrevLevel=0, NewLevel=1, CurrentXP=29387,
+              ItemHandle=12591711)
+    # Ratchet's first level-up: his maximum health went from 100 to 200
+    game.fire("HeroLevelUpBeginEvent", Level=1)
+    assert set(checks(game)) == {"weaponlevel:burst_pistol:2", "weaponlevel:burst_pistol:3",
+                                 "weaponlevel:enforcer:2", "herolevel:2"}
+    # the last level check of a weapon (level 5) comes with NewLevel=4
+    game.fire("WeaponLevelUpEvent", WeaponName="ProtoShotgun", PrevLevel=3, NewLevel=4)
+    assert "weaponlevel:enforcer:5" in checks(game)
+
+
 def test_hero_level_up_is_a_check(game: Game) -> None:
-    game.fire("HeroLevelUpBeginEvent", Level=4)
+    game.fire("HeroLevelUpBeginEvent", Level=3)                  # counted from 0 too: Level=3 is hero level 4
     assert checks(game) == ["herolevel:2", "herolevel:3", "herolevel:4"]
 
 
@@ -211,7 +229,7 @@ def test_level_ups_wait_for_the_restore() -> None:
     fresh = Game(RATCHETRA)
     fresh.call("ap_set_seed", SEED, OPTIONS)
     fresh.run_until(lambda: status(fresh)["state"] != "generating")
-    fresh.fire("HeroLevelUpBeginEvent", Level=2)          # before the companion restored the save
+    fresh.fire("HeroLevelUpBeginEvent", Level=1)          # before the companion restored the save
     assert status(fresh)["levels"] == "0"
     fresh.call("rando_mark_restored")
     fresh.frame(120)
@@ -219,7 +237,7 @@ def test_level_ups_wait_for_the_restore() -> None:
 
 
 def test_level_ups_are_saved_and_merged(game: Game) -> None:
-    game.fire("HeroLevelUpBeginEvent", Level=3)
+    game.fire("HeroLevelUpBeginEvent", Level=2)
     exported = game.eval("rando_export_chunk(1)")
     assert "herolevel:3" in exported
     assert "ap_levels" in game.eval("table.concat(RANDO.MERGE_SETS, ',')")
@@ -337,8 +355,8 @@ def play(game: Game, frames: int, gain: int = 0, every: int = 20) -> None:
         game.frame(every)
         xp = game.xp("enforcer")
         if level_of(xp) > level:
-            game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=level, NewLevel=level_of(xp),
-                      CurrentXP=xp)
+            game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=level - 1,
+                      NewLevel=level_of(xp) - 1, CurrentXP=xp)
         level = level_of(game.xp("enforcer"))
 
 
@@ -398,7 +416,7 @@ def test_cap_without_weapon_records() -> None:
     """Records not found (or not trusted): XP is not touched, only the level checks wait for the copies."""
     game = progressive_game(records=False)
     receive(game, "progressive:enforcer")
-    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=1, NewLevel=3, CurrentXP=3100)
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=2, CurrentXP=3100)
     assert checks(game) == []
     assert status(game)["caps"] == "waiting"
     receive(game, "progressive:enforcer")
@@ -412,7 +430,7 @@ def test_no_cap_without_progressive_weapons() -> None:
     game.weapon_records(enforcer=0)
     game.call("ap_receive", 1, [["weapon:enforcer", ""]])
     game.set_xp("enforcer", 3100)
-    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=1, NewLevel=3, CurrentXP=3100)
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=2, CurrentXP=3100)
     game.frame(100)
     assert game.xp("enforcer") == 3100
     assert checks(game) == ["weaponlevel:enforcer:2", "weaponlevel:enforcer:3"]
@@ -478,12 +496,12 @@ def test_weapon_xp_item_without_ratchetras_omega_module(game: Game) -> None:
 def test_report_says_what_the_bridge_saw(game: Game) -> None:
     game.load_config("AAAA000000000001", "LevelEconomyDataConfig", **ECONOMY)
     game.call("ap_set_seed", SEED, MULTIPLIED)
-    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=1, NewLevel=2, CurrentXP=1200)
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=1, CurrentXP=1200)
     receive(game, "access:savali")
     report = game.call("ap_report")
     assert report.startswith("APRiftApart bridge 0.3.0 (protocol 3)")
     assert "state ready, seed " + SEED in report
-    assert "WeaponLevelUpEvent: 1 seen (last: CurrentXP=1200, NewLevel=2, PrevLevel=1, WeaponName=WEAPON_ENFORCER)" \
+    assert "WeaponLevelUpEvent: 1 seen (last: CurrentXP=1200, NewLevel=1, PrevLevel=0, WeaponName=WEAPON_ENFORCER)" \
         in report
     assert "HeroLevelUpBeginEvent: 0 seen" in report
     assert "checked 0 RatchetRA locations and 1 level-ups; items given 1" in report
@@ -508,7 +526,7 @@ def test_report_lists_capped_weapons() -> None:
     game = progressive_game()
     receive(game, "progressive:enforcer", "progressive:enforcer")
     game.set_xp("enforcer", 3500)
-    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=2, NewLevel=3, CurrentXP=3500)
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=1, NewLevel=2, CurrentXP=3500)
     report = game.call("ap_report")
     assert "weapon records: found\n  held: enforcer 0 XP" in report
     assert "weapon:enforcer: copies 2 of 6, cap 2" in report
@@ -517,15 +535,15 @@ def test_report_lists_capped_weapons() -> None:
 
 def test_debug_trace_goes_to_rivet_log(game: Game) -> None:
     assert status(game)["debug"] == "off"
-    game.fire("HeroLevelUpBeginEvent", Level=2)
+    game.fire("HeroLevelUpBeginEvent", Level=1)
     assert not any("[debug]" in line for line in game.logs)
     assert game.call("ap_debug", "on") == "on"
     assert status(game)["debug"] == "on"
-    game.fire("HeroLevelUpBeginEvent", Level=3)
+    game.fire("HeroLevelUpBeginEvent", Level=2)
     traced = [line for line in game.logs if "[debug]" in line]
-    assert any("event HeroLevelUpBeginEvent Level=3" in line for line in traced)
+    assert any("event HeroLevelUpBeginEvent Level=2" in line for line in traced)
     assert any("level checks herolevel:3" in line for line in traced)
     assert game.call("ap_debug", "off") == "off"
     count = len(game.logs)
-    game.fire("HeroLevelUpBeginEvent", Level=4)
+    game.fire("HeroLevelUpBeginEvent", Level=3)
     assert not any("[debug]" in line for line in game.logs[count:])

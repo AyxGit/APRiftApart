@@ -17,7 +17,8 @@
 --     state, so the companion's save keeps it and nothing is given twice.
 --
 --   * 0.2.0: level-ups. The game's WeaponLevelUpEvent and HeroLevelUpBeginEvent become checks of Archipelago's own
---     ("weaponlevel:enforcer:3", "herolevel:4"), kept in RatchetRA's state next to the locations it checks.
+--     ("weaponlevel:enforcer:3", "herolevel:4"), kept in RatchetRA's state next to the locations it checks. The
+--     events count levels from 0, the checks from 1 like the game's screens (A.shown_level).
 --   * 0.2.0: progressive weapons. "progressive:<weapon>" items: the first gives the weapon, each further one lets
 --     it reach one more level, the last lifts the cap (and gives its Omega upgrade). See "progressive weapons" below.
 --   * 0.2.0: multipliers. The game's LevelEconomyDataConfig holds its Bolts, Raritanium, weapon XP and hero XP
@@ -274,6 +275,15 @@ function A.weapon_label(key)
   return ((DB.items[key] and DB.items[key].name or key):gsub("%s*%(restored%)$", ""))
 end
 
+-- The events count levels from 0, the game's screens (and these checks) from 1. Seen in the game: the Enforcer, bought
+-- at level 1, reached level 2 with WeaponLevelUpEvent PrevLevel=0 NewLevel=1; the Burst Pistol's level 3 came with
+-- PrevLevel=1 NewLevel=2; Ratchet's first level-up (maximum health 100 -> 200) was HeroLevelUpBeginEvent Level=1.
+A.EVENT_LEVEL_OFFSET = 1
+function A.shown_level(event_level)
+  local n = math.tointeger(tonumber(event_level))
+  return n and n + A.EVENT_LEVEL_OFFSET or nil
+end
+
 -- every level from 2 up to `level` is reached (a level-up the bridge missed is counted with the next one)
 function A.record_levels(prefix, level, label)
   local S = R.state
@@ -385,7 +395,7 @@ end
 
 function A.on_weapon_level(fields)
   fields = fields or {}
-  local level = math.tointeger(tonumber(fields.NewLevel))
+  local level = A.shown_level(fields.NewLevel)
   local key = A.weapon_key(fields.WeaponName)
   if not (key and level) then
     log("level-up of an unknown weapon:", tostring(fields.WeaponName), "level", tostring(fields.NewLevel))
@@ -420,7 +430,7 @@ function A.on_weapon_level(fields)
 end
 
 function A.on_hero_level(fields)
-  local level = math.tointeger(tonumber((fields or {}).Level))
+  local level = A.shown_level((fields or {}).Level)
   if not level then return 0 end
   if not A.ready() then
     if RANDO_SEED and RANDO_SEED.ap then A.early_events[#A.early_events + 1] = { "hero", fields } end
