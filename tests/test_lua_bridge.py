@@ -558,7 +558,7 @@ def test_report_says_what_the_bridge_saw(game: Game) -> None:
     game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=1, CurrentXP=1200)
     receive(game, "access:savali")
     report = game.call("ap_report")
-    assert report.startswith("APRiftApart bridge 0.4.5 (protocol 4)")
+    assert report.startswith("APRiftApart bridge 0.4.6 (protocol 4)")
     assert "state ready, seed " + SEED in report
     assert "WeaponLevelUpEvent: 1 seen (last: CurrentXP=1200, NewLevel=1, PrevLevel=0, WeaponName=WEAPON_ENFORCER)" \
         in report
@@ -952,6 +952,72 @@ def test_coordinates_alone_open_a_planet(game: Game) -> None:
     assert playable(game, "viceron_1", ["viceron"], ["nefcity_1", "torren_1"]) is True
 
 
+def test_early_scarstu_landing_does_not_complete_the_city(game: Game) -> None:
+    """Replay the Epic ship event. Seed generation still requires the city before this visit."""
+    receive(game, "access:corson_v", "access:nefarious_city", "access:scarstu", "hoverboots", "map_o_matic")
+    game.lua.execute("""
+        RANDO.state.current_planet = 'nefarious_city'
+        local h = RANDO_HUB.state()
+        h.started, h.phase, h.current = true, 'hub', 'nefcity_1'
+        h.done.corson_intro, h.n_done = 1, 1
+        -- The ship has already activated the destination mission. Observe the real hub's hero request.
+        RANDO_CAMPAIGN_RT.native_ok = function(op) return op == 'query' end
+        RANDO_CAMPAIGN_RT.refresh = function(missions, cb)
+            cb({ MIS_ZURK_01_VISIT_01 = {code = 11, after = 2} })
+        end
+        rivet.hero_play_as = function(hero)
+            HARNESS.requested_hero = hero
+            error('already playing as that hero')
+        end
+    """)
+    assert game.run_until(lambda: status(game)["shuffle"] == "on")
+    game.fire("PlanetMenuAcceptEvent", DestinationCheckpointName="CHK_ZURK_00_DEFAULT",
+              InterplanetaryCheckpointName="CHK_TRANSITION_TO_ZURKIES")
+    assert game.eval("RANDO_HUB.menu.planet") == "scarstu"
+    game.lua.execute("RANDO.state.current_planet = 'scarstu'")
+    assert game.eval("RANDO_HUB.on_arrival('scarstu', 'nefarious_city')")
+    assert game.eval("RANDO_HUB.running().id") == "scarstu_1"
+    assert game.run_until(lambda: game.h.requested_hero is not None), game.logs[-10:]
+    assert game.h.requested_hero == "rivet"
+    assert game.eval("RANDO_HUB.state().n_done") == 1
+    assert not game.eval("RANDO_HUB.state().done.nefcity_1")
+    assert not game.eval("RANDO.state.access.sargasso")
+    assert not checks(game)
+    assert status(game)["received"] == "5"
+
+
+def test_scarstu_hero_override_is_local_to_first_visit(game: Game) -> None:
+    for visit in game.eval("RANDO_CAMPAIGN.hub_destinations()").values():
+        expected = "rivet" if visit.id == "scarstu_1" else visit.hero
+        assert game.eval(f"RANDO_HUB.dest('{visit.id}').hero") == expected
+
+
+@pytest.mark.parametrize("completed", [False, True])
+def test_ship_return_to_city_keeps_only_unfinished_city_active(game: Game, completed: bool) -> None:
+    receive(game, "access:corson_v", "access:nefarious_city", "access:scarstu")
+    game.lua.execute("""
+        RANDO.state.current_planet = 'scarstu'
+        local h = RANDO_HUB.state()
+        h.started, h.phase, h.current = true, 'away', 'scarstu_1'
+        h.done.corson_intro, h.n_done = 1, 1
+        h.obj.MIS_NEFCITY_01 = {o='OBJ_NEFCITY_BAZAAR_COMPLETE', s=1}
+        h.obj.MIS_ZURK_01_VISIT_01 = {o='OBJ_ZURK_03_PUB_POST_MEET_ZURKON_CINE', s=1}
+        rivet.hero_play_as = function(hero) HARNESS.requested_hero = hero; error('already playing') end
+    """)
+    if completed:
+        game.lua.execute("RANDO_HUB.state().done.nefcity_1 = 2")
+    assert game.run_until(lambda: status(game)["shuffle"] == "on")
+    game.fire("PlanetMenuAcceptEvent", DestinationCheckpointName="CHK_NEFCITY_START",
+              InterplanetaryCheckpointName="CHK_TRANSITION_TO_NEFARIOUS_CITY")
+    game.lua.execute("RANDO.state.current_planet = 'nefarious_city'")
+    assert game.eval("RANDO_HUB.on_arrival('nefarious_city', 'scarstu')")
+    assert game.run_until(lambda: game.h.requested_hero == "ratchet"), game.logs[-10:]
+    assert game.eval("RANDO_HUB.state().current") == (None if completed else "nefcity_1")
+    assert not game.eval("RANDO_HUB.state().done.scarstu_1")
+    assert game.eval("RANDO_HUB.state().obj.MIS_ZURK_01_VISIT_01.s") == 1
+    assert checks(game) == []
+
+
 def test_new_game_goes_to_the_hub_after_the_parade(game: Game) -> None:
     game.frame(40)
 
@@ -972,6 +1038,87 @@ def test_new_game_goes_to_the_hub_after_the_parade(game: Game) -> None:
 # ------------------------------------------------------------------------------------------------------------
 def objective(game: Game, mission: str, name: str, state: int) -> None:
     game.fire("ObjectiveStateChangedEvent", MissionName=mission, ObjectiveName=name, ObjectiveState=state)
+
+
+def pub_meeting(g: Game, skip: bool = False) -> None:
+    mission, scene = "MIS_ZURK_01_VISIT_01", "OBJ_ZURK_03_PUB_ZURKON_CINE"
+    objective(g, mission, scene, 1)
+    objective(g, mission, scene, 2)
+    if skip:
+        g.fire("MissionObjectiveCompleteEvent", MissionName=mission, ObjectiveName=scene, IsSkipping=True)
+    objective(g, mission, "OBJ_ZURK_03_PUB_POST_MEET_ZURKON_CINE", 1)
+
+
+def test_old_slots_keep_only_existing_checks(game: Game) -> None:
+    pub_meeting(game)
+    game.fire("MissionCompleteEvent", MissionName="MIS_ZURK_ARENA_CHALLENGE_A1")
+    assert checks(game) == []
+
+
+@pytest.mark.parametrize("key", ["hoverboots", "map_o_matic"])
+def test_vanilla_gadget_observation_cannot_supply_an_ap_receipt(key: str) -> None:
+    g = started(Game(RATCHETRA), {**OPTIONS, "shuffle_hoverboots": True, "shuffle_map_o_matic": True})
+    assert not g.eval(f"RANDO.state.inventory.{key}")
+    g.fire("GadgetItemAddedEvent", ConfigTypeHash=g.eval(f"RANDO_DATA.items.{key}.type_id"))
+    assert g.eval(f"RANDO.state.gadgets_seen.{key}")
+    assert not g.eval(f"RANDO.state.inventory.{key}")
+    assert status(g)["received"] == "0"
+    assert not checks(g)
+    receive(g, key)
+    assert g.eval(f"RANDO.state.inventory.{key}")
+    assert g.call("ap_receive", 1, [[key, ""]]) == "1"
+    assert not checks(g)
+
+
+def test_pub_meeting_waits_for_the_scene_then_post_meeting_objective() -> None:
+    g = started(Game(RATCHETRA), {**OPTIONS, "story_objective_checks": True})
+    objective(g, "MIS_ZURK_01_VISIT_01", "OBJ_ZURK_03_PUB_POST_MEET_ZURKON_CINE", 1)
+    pub_meeting(g, skip=True)
+    assert not checks(g)
+    pub_meeting(g)
+    pub_meeting(g)
+    g.fire("MissionCompleteEvent", MissionName="MIS_ZURK_ARENA_CHALLENGE_A1")
+    assert checks(g) == ["objective:scarstu_pub"]
+    assert status(g)["checked"] == "1"
+
+
+def test_battleplex_only_distinct_completed_challenges_survive_reload() -> None:
+    options = {**OPTIONS, "arena_checks": True}
+    g = started(Game(RATCHETRA), options)
+    pub_meeting(g)
+    prefix = "MIS_ZURK_ARENA_CHALLENGE_"
+    g.fire("ZurkieArenaSelectAcceptEvent", ChallengeMissionName=prefix + "A1")
+    for state in (0, 1, 2, 5, 3):
+        g.fire("MissionStateChangedEvent", MissionName=prefix + "A1", MissionState=state)
+    assert not checks(g)
+    g.fire("MissionStateChangedEvent", MissionName=prefix + "A1", MissionState=4)
+    g.fire("MissionCompleteEvent", MissionName=prefix + "A1")
+    assert checks(g) == ["arena:1"]
+    exported = g.eval("rando_export_chunk(1)")
+    later = Game(RATCHETRA)
+    later.call("ap_set_seed", SEED, options)
+    assert later.run_until(lambda: status(later)["state"] == "restoring")
+    assert later.eval(f"rando_import_state((function() {exported} end)())")
+    later.fire("MissionCompleteEvent", MissionName=prefix + "A1")
+    assert checks(later) == ["arena:1"]
+    for suffix in "C6 C5 C3 C2 C1 B6 B3 B2 B1 A6 A5 A4 A3 A2".split():
+        later.fire("MissionCompleteEvent", MissionName=prefix + suffix)
+    assert set(checks(later)) == {f"arena:{i}" for i in range(1, 16)}
+    assert status(later)["checked"] == "15"
+    assert "distinct Battleplex wins 15/15" in later.call("ap_report")
+    assert not later.eval("RANDO.state.hub and RANDO.state.hub.done.scarstu_1")
+
+
+def test_arena_cups_wait_for_actual_completion_separately_from_visits() -> None:
+    g = started(Game(RATCHETRA), {**OPTIONS, "arena_checks": True})
+    g.fire("MissionCompleteEvent", MissionName="MIS_ZURK_01_VISIT_01")
+    before = set(checks(g))
+    assert "planet:scarstu" in before
+    assert not any(key.startswith("side:zurkies_") for key in before)
+    for cup in ("BRONZE", "SILVER", "GOLD"):
+        g.fire("MissionCompleteEvent", MissionName=f"MIS_ZURK_ARENA_{cup}_CUP")
+        before.add("side:zurkies_" + cup.lower())
+        assert set(checks(g)) == before
 
 
 def test_objectives_done_are_recorded_in_order(game: Game) -> None:

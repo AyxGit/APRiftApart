@@ -256,6 +256,39 @@ def test_client_reports_a_missing_bridge(world) -> None:
     assert "20_ap_bridge.lua is not loaded" in asyncio.run(run())
 
 
+def test_ship_request_bound_to_run_and_slot(world) -> None:
+    async def run():
+        from worlds.rac_rift_apart.client import RiftApartCommandProcessor
+        from test_travel import SCENE
+
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        commands = RiftApartCommandProcessor(ctx)
+        try:
+            commands("/ship")
+            assert not ctx.ship_request
+            await ctx.tick()
+            game.frame(5)
+            game.call("rando_mark_restored")
+            game.lua.execute(SCENE)
+            game.lua.execute("RANDO.state.access.nefarious_city = true")
+            game.frame(50)
+            await ctx.tick()
+            commands("/ship")
+            assert ctx.ship_request
+            game.lua.execute("RANDO.state.run = RANDO.state.run + 1")
+            await ctx.tick()
+            assert not game.h.warps
+            commands("/ship")
+            await ctx.tick()
+            assert game.h.warps == 1 and not ctx.ship_request
+            assert not ctx.sent_checks
+        finally:
+            await ctx.shutdown()
+
+    asyncio.run(run())
+
+
 def test_client_debug_and_report(world, tmp_path) -> None:
     """/debug turns the bridge's trace on (and back on after the game's scripts reload); /report saves a file."""
     async def run() -> None:
@@ -272,10 +305,10 @@ def test_client_debug_and_report(world, tmp_path) -> None:
         reports = list(tmp_path.glob("RiftApart_report_*.txt"))
         assert len(reports) == 1
         text = reports[0].read_text(encoding="utf-8")
-        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.5 (protocol 4)")
+        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.6 (protocol 4)")
         assert "server not connected" in text
         assert "slot options: " in text and "bolt_multiplier=2" in text
-        assert "APRiftApart bridge 0.4.5 (protocol 4)" in text
+        assert "APRiftApart bridge 0.4.6 (protocol 4)" in text
         assert "state waiting" in text
         assert not ctx.want_report
 

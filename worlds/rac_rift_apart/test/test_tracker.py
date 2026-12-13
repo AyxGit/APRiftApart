@@ -85,6 +85,12 @@ class TestTrackerLevels(TrackerTest):
                "gold_bolts_required": 15, "starting_weapons": 4, "extra_starting_coordinates": 3}
 
 
+class TestTrackerBattleplex(TrackerTest):
+    __test__ = True
+    options = {"story_objective_checks": True, "arena_checks": True,
+               "shuffle_hoverboots": False, "shuffle_map_o_matic": True}
+
+
 class TestTrackerProgressive(TrackerTest):
     __test__ = True
     options = {"progressive_weapons": "manual_leveling", "weapon_level_checks": "up_to_level_5"}
@@ -102,8 +108,13 @@ class TestTrackerProgressiveCrowded(TrackerTest):
 
 
 class TestTrackerOlderSlot(RiftApartTestBase):
-    """Slot data of world 0.2.0 has no starting_weapons and the like: the defaults stand in, nothing fails."""
+    """Tracker regeneration also supports slots from before each option existed."""
     options = {"weapon_level_checks": "up_to_level_2"}
+
+    def test_old_slots_start_with_both_gadgets(self) -> None:
+        copy = tracker_copy({"world_version": "0.4.5"})
+        self.assertTrue({"hoverboots", "map_o_matic"} <= set(copy.worlds[1].starting_keys))
+        self.assertFalse(any(k.startswith(("arena:", "objective:")) for k in copy.worlds[1].location_keys))
 
     def test_older_slot_data(self) -> None:
         slot_data = self.world.fill_slot_data()

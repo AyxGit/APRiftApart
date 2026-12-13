@@ -35,13 +35,14 @@
 --     DamageRequest when someone else's death arrives. See "DeathLink" below.
 --   * 0.4.4: the APW1 helper takes back a purchased weapon before processing later AP rewards.
 --   * 0.4.5: queued item notices and explicit local recovery through the APR1 helper.
+--   * 0.4.6: city ship and pub exit, per-visit hero overrides, Gastropub and Battleplex checks.
 --
 -- The client talks to this file through rivet_hook's pipe bridge ([bridge] enabled = true in rivet.toml) with
 -- script.exec. Every function the client calls starts with ap_ and returns a string.
 
 AP_BRIDGE = AP_BRIDGE or {}
 local A = AP_BRIDGE
-A.VERSION = "0.4.5"
+A.VERSION = "0.4.6"
 A.PROTOCOL = 4
 A.WRITTEN_FOR_KIT = "10.0.39"       -- RatchetRA v0.75
 
@@ -154,6 +155,9 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- the seed: only an Archipelago seed is made, and it starts with nothing
 -- ------------------------------------------------------------------------------------------------------------
+-- RatchetRA v0.75 picks Ratchet at Zurkie's first landing. That leaves Rivet's dialogue playing
+-- without Clank. Override only the AP seed's copy of the visit. tools/build_data.py reads this table too.
+A.VISIT_HEROES = { scarstu_1 = "rivet" }
 local generate = GEN.generate
 function GEN.generate(seed_text, user, preset, yield)
   seed_text = tostring(seed_text or "")
@@ -169,6 +173,9 @@ function GEN.generate(seed_text, user, preset, yield)
   if seed then
     seed.ap = { bridge = A.VERSION }
     seed.start = { items = {}, always = {}, bolts = 0, raritanium = 0 }
+    for _, visit in ipairs((seed.hub and seed.hub.destinations) or {}) do
+      visit.hero = A.VISIT_HEROES[visit.id] or visit.hero
+    end
     A.gen_error = nil
     log("seed " .. seed_text .. " ready for Archipelago (fingerprint " .. tostring(seed.fingerprint) .. ")")
   else
@@ -197,11 +204,22 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- locations: recorded as checked, never paid
 -- ------------------------------------------------------------------------------------------------------------
+local cups = {
+  MIS_ZURK_ARENA_BRONZE_CUP = "side:zurkies_bronze",
+  MIS_ZURK_ARENA_SILVER_CUP = "side:zurkies_silver",
+  MIS_ZURK_ARENA_GOLD_CUP = "side:zurkies_gold",
+}
 local collect = R.collect
 function R.collect(lid, why)
   local S = R.state
   if not (RANDO_SEED and RANDO_SEED.ap and S) then return collect(lid, why) end
   if not RANDO_SEED.locations[lid] or S.collected[lid] then return false end
+  -- RatchetRA can pay all three cups as a fallback on a story mission or destination finish.
+  if (A.options or {}).arena_checks then
+    for mission, key in pairs(cups) do
+      if lid == key and why ~= "mission " .. mission then return false end
+    end
+  end
   local loc = DB.locations[lid]
   S.collected[lid] = true
   S.paid[lid] = true           -- RatchetRA never pays its own item here
@@ -305,7 +323,8 @@ end
 A.WEAPON_LEVEL_MAX = 10          -- Omega weapons go to 10; the world only has locations up to 5
 A.HERO_LEVEL_MAX = 100
 A.early_events = {}              -- level-ups seen before the save was restored: handled once it is
-for _, set in ipairs({ "ap_levels", "ap_progressive", "ap_shop", "ap_removed", "ap_manual" }) do
+for _, set in ipairs({ "ap_levels", "ap_progressive", "ap_shop", "ap_removed", "ap_manual",
+                       "ap_objective_checks", "ap_arena_wins" }) do
   local known = false
   for _, name in ipairs(R.MERGE_SETS or {}) do if name == set then known = true end end
   if R.MERGE_SETS and not known then table.insert(R.MERGE_SETS, set) end
@@ -1244,6 +1263,38 @@ function A.shuffle_state()
   if not R.planet_shuffle_on() then return "off" end
   return (R.hub_active and R.hub_active()) and "on" or "waiting"
 end
+
+-- A ship return during the Bazaar clears h.current in RatchetRA. Keep its scheduled return
+-- to Ratchet, then restore the unfinished visit before the hub enables every destination.
+-- The story's own rifts never select a destination in the planet menu.
+do
+  local H = RANDO_HUB
+  if H and H.at_hub and H.at_hub ~= H.ap_return then
+    local at_hub = H.at_hub
+    function H.at_hub(...)
+      local h = A.ready() and H.state()
+      local city = h and h.obj and h.obj.MIS_NEFCITY_01
+      local from_menu = H.menu and H.menu.planet == "nefarious_city" and rivet.time() - H.menu.at <= H.MENU_WINDOW
+      local resume = city and city.s == 1 and h.started and not h.done.nefcity_1
+          and R.state.current_planet == "nefarious_city" and (from_menu or h.ap_city_away)
+      local result = at_hub(...)
+      if resume and h.phase == "hub" and not h.current then
+        h.current = "nefcity_1"
+        h.ap_city_away = nil
+        H.menu = nil
+        R.mark_changed()
+        -- The flight itself left planetary travel enabled on Epic. Only turn it back off
+        -- for the resumed city story, where a scripted rift must not become a ship landing.
+        local D = RANDO_CAMPAIGN_RT
+        if D and D.native_ok("travel_set") then
+          D.mission_call("travel_set", nil, function(r) A.trace("city travel reset", r.code, r.after) end, 0)
+        end
+      end
+      return result
+    end
+    H.ap_return = H.at_hub
+  end
+end
 -- a New Game starts a fresh state: ap_shuffle_set stays (RatchetRA keeps planet_shuffle itself)
 local reset_for_new_game = R.reset_for_new_game
 if reset_for_new_game then
@@ -1256,11 +1307,75 @@ if reset_for_new_game then
 end
 
 -- ------------------------------------------------------------------------------------------------------------
--- story objectives seen (0.4.1), for future objective checks. Story checks are two per planet (RatchetRA's model),
--- and the game's objective names are only known from play: every objective the game reports done
+-- The first pub meeting has a separate objective. Wait for its post-meeting step before sending
+-- the check. A hub destination finish or a skipped objective alone must never pay it.
+local PUB_MISSION = "MIS_ZURK_01_VISIT_01"
+local PUB_MEETING = "OBJ_ZURK_03_PUB_ZURKON_CINE"
+local PUB_AFTER = "OBJ_ZURK_03_PUB_POST_MEET_ZURKON_CINE"
+local PUB_CHECK = "objective:scarstu_pub"
+local function pub_enabled()
+  return RANDO_SEED and RANDO_SEED.ap and R.state and (A.options or {}).story_objective_checks == true
+end
+local function pub_step(mission, objective, state)
+  if mission ~= PUB_MISSION or not pub_enabled() then return end
+  local S = R.state
+  if S.ap_objective_checks and S.ap_objective_checks[PUB_CHECK] then return end
+  if objective == PUB_MEETING and state == 1 then
+    S.ap_pub_step = "started"
+  elseif objective == PUB_MEETING and state == 2 and S.ap_pub_step == "started" then
+    S.ap_pub_step = "done"
+  elseif objective == PUB_AFTER and state == 1 and S.ap_pub_step == "done" then
+    S.ap_pub_step = nil
+    S.ap_objective_checks = S.ap_objective_checks or {}
+    S.ap_objective_checks[PUB_CHECK] = true
+    A.trace("check", PUB_CHECK)
+    item_notice("Archipelago: Gastropub Meeting")
+  else
+    return
+  end
+  R.mark_changed()
+end
+if R.subscribe then
+  R.subscribe("MissionObjectiveCompleteEvent", function(ev)
+    local f = ev.fields or {}
+    if pub_enabled() and f.MissionName == PUB_MISSION and f.ObjectiveName == PUB_MEETING
+        and (f.IsSkipping == true or tonumber(f.IsSkipping) == 1) then
+      R.state.ap_pub_step = nil
+      R.mark_changed()
+    end
+  end)
+end
+
+-- One location per distinct victory, in win order. The Epic mission list has six A, four B
+-- and five C entries, so suffixes cannot safely be treated as the menu's cup and row numbers.
+local function count(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end; return n end
+local on_mission_state = R.on_mission_state
+function R.on_mission_state(name, state, ...)
+  if RANDO_SEED and RANDO_SEED.ap and R.state and (A.options or {}).arena_checks == true
+      and type(name) == "string" then
+    local cup = cups[name]
+    local challenge = name:match("^MIS_ZURK_ARENA_CHALLENGE_([ABC][1-6])$")
+    if cup or challenge then
+      -- MissionState 4 is CompleteFinished. MissionCompleteEvent uses this same handler.
+      if state ~= 4 then return false end
+      if cup then return R.collect(cup, "mission " .. name) end
+      local S = R.state
+      S.ap_arena_wins = S.ap_arena_wins or {}
+      local n = count(S.ap_arena_wins)
+      if S.ap_arena_wins[challenge] or n >= 15 then return false end
+      S.ap_arena_wins[challenge] = true
+      R.mark_changed()
+      A.trace("check", "arena:" .. (n + 1), name)
+      item_notice("Archipelago: Battleplex " .. (n + 1) .. "/15")
+      return true
+    end
+  end
+  return on_mission_state(name, state, ...)
+end
+
+-- Story objectives seen (0.4.1). Every objective the game reports done
 -- (ObjectiveStateChangedEvent, ObjectiveState 2) is recorded in R.state.ap_objectives["<mission>/<objective>"] = its
--- order, saved with RatchetRA's state, and listed by ap_objectives (the client adds them to /report). No event slot of
--- its own: RatchetRA's R.on_objective, which its own subscription calls, is wrapped.
+-- order, saved with RatchetRA's state, and listed by ap_objectives (the client adds them to /report).
 -- ------------------------------------------------------------------------------------------------------------
 A.OBJECTIVES_MAX = 3000
 A.OBJECTIVE_DONE = 2
@@ -1280,7 +1395,241 @@ local on_objective = R.on_objective
 if on_objective then
   function R.on_objective(mission, objective, state, ...)
     pcall(A.note_objective, mission, objective, state)
+    pub_step(mission, objective, state)
     return on_objective(mission, objective, state, ...)
+  end
+end
+
+-- Early city ship and the first Battleplex exit (Epic 3.630.1.0). Never save scene handles.
+-- Discover the game's actions again after a load, then validate each target before signalling.
+do
+  local H = RANDO_HUB
+  local CITY, PAD = "nefarious_city", "CHK_NEFCITY_SHIP"
+  local POST = "OBJ_ZURK_03_PUB_POST_MEET_ZURKON_CINE"
+  local seen, retry, warp_until, request = nil, 0, 0, nil
+  local function available()
+    return A.ready() and H and H.enabled() and H.started() and not R.loading and rivet.scene_ready()
+        and not (H.launch or H.expect or H.ladder or H.hero_job or H.return_at)
+        and (not H.menu or rivet.time() - H.menu.at > H.MENU_WINDOW)
+        and vendor_load ~= (R.loads_seen or 0) and not A.purchases[1]
+  end
+  local function visit()
+    if not available() then return end
+    local h, s = H.state(), R.state
+    if not (s.access and s.access[s.current_planet]) then return end
+    if s.current_planet == CITY and (request or (not h.done.nefcity_1 and h.current == "nefcity_1")) then
+      return "ship"
+    elseif h.current == "scarstu_1" and not h.done.scarstu_1 and s.current_planet == "scarstu" then
+      local obj = h.obj.MIS_ZURK_01_VISIT_01
+      if obj and obj.s == 1 and obj.o == POST then return "pub" end
+    end
+  end
+
+  function ap_ship(seed, run)
+    if not A.ready() or seed ~= RANDO_SEED.seed or run ~= R.state.run then return "Wrong slot or run." end
+    if not available() then return "Wait for normal gameplay after the parade, outside menus or travel." end
+    if request or A.frames < warp_until then return "Already travelling to the ship." end
+    local h, s = H.state(), R.state
+    local d = H.running()
+    if not (s.access and s.access[CITY] and s.current_planet and rivet.hero() and rivet.hero() ~= 0)
+        or h.phase == "done" or (d and (d.kind == "intro" or d.kind == "finale" or d.planet ~= s.current_planet)) then
+      return "The ship is unavailable during a story transition or the finale."
+    end
+    for _, m in ipairs(d and d.missions or {}) do
+      local obj = h.obj[m]
+      if obj and obj.s == 1 and (obj.o:find("_CINE") or obj.o:find("_SHIFT")) and obj.o ~= POST then
+        return "Wait for the current story scene to finish."
+      end
+    end
+    if not (rivet.script_node and rivet.script_nodes and rivet.signal) then return "Update rivet_hook for ship support." end
+    local ok, why = H.go(CITY, PAD, nil, false, "AP /ship")
+    if not ok then return "Ship warp failed: " .. tostring(why) end
+    if not h.done.nefcity_1 and s.current_planet ~= CITY then h.ap_city_away = true; R.mark_changed() end
+    request = {state=s, run=run, after=A.frames + 90, expires=A.frames + 2400}
+    seen = nil
+    warp_until = A.frames + 300
+    return "Going to the city cockpit. The current visit remains unfinished."
+  end
+
+  local function node(id, class, inputs)
+    local n = rivet.script_node(id, inputs or false)
+    if n and n.component == id and n.class == class then return n end
+  end
+  local function follow(n, class, output, input)
+    for _, edge in ipairs(n and n.outputs or {}) do
+      if edge.to and edge.to.class == class and (not output or edge.plug_name == output)
+          and (not input or edge.to_plug_name == input) then
+        local dest = node(edge.to.component, class)
+        if dest and dest.zone == n.zone then return dest end
+      end
+    end
+  end
+  local function actor(n, name, plug)
+    for _, v in ipairs(n and n.vars or {}) do
+      if v.type == "actors" and (not plug or v.plug_name == plug) then
+        for _, a in ipairs(v.value or {}) do if rivet.name(a) == name then return a end end
+      end
+    end
+  end
+  local function has(n, text)
+    for _, v in ipairs(n and n.vars or {}) do if v.value == text then return true end end
+  end
+  local function ship_group(id)
+    local check = node(id, "CheckPlanetaryTravelAction")
+    local group = follow(check, "ActorControlAction", nil, "Activate")
+    local ship = actor(group, "veh_escape_ship")
+    local trigger = actor(group, "CINE_TRIGGER_JUMP_IN")
+    local menu = actor(group, "gbl_gp_PlanetMenuRTT_01")
+    local prompt = actor(group, "simplepromptvolume")
+    if ship and trigger and menu and prompt then
+      return {check=id, group=group.component, ship=ship, trigger=trigger, menu=menu, prompt=prompt}
+    end
+  end
+  local function boarding(id, pad)
+    local enter = node(id, "OnEnterVolumeAction")
+    if actor(enter, "CINE_TRIGGER_JUMP_IN") ~= pad.trigger then return end
+    local gate = follow(enter, "CheckObjectiveStateAction")
+    if not (has(gate, "MIS_INTRO") and has(gate, "OBJ_INTRO_PASSIVE_SHIFT")) then return end
+    local board = follow(gate, "PassThruAction", "Complete", "In")
+    local menu = follow(board, "UIViewRTTLoadAction")
+    if actor(menu, "gbl_gp_PlanetMenuRTT_01") == pad.menu then return board.component end
+  end
+  local function find_pad(t)
+    if not t.pad then
+      for _, entry in ipairs(rivet.script_nodes("CheckPlanetaryTravelAction", 8)) do
+        local pad = ship_group(entry.component)
+        if pad then t.pad = pad; break end
+      end
+      if not t.pad then return end
+    end
+    if not request and (R.state.ap_objectives or {})["MIS_INTRO/OBJ_INTRO_PASSIVE_SHIFT"] then return true end
+    -- OnEnterVolumeAction has hundreds of instances. Read a small slice per frame.
+    local entries = t.entries or rivet.script_nodes("OnEnterVolumeAction", 512)
+    t.entries = entries
+    local first = t.index or 1
+    for i = first, math.min(first + 9, #entries) do
+      local id = entries[i].component
+      if boarding(id, t.pad) then t.enter = id; t.entries = nil; return true end
+    end
+    t.index = first + 10
+    if t.index > #entries then t.index, t.entries = nil, nil; t.next_scan = A.frames + 90 end
+  end
+
+  local function ship_tick(t, x, y, z)
+    if not t.activated and not find_pad(t) then return end
+    local p = t.pad
+    local tx, ty, tz = rivet.position(p.trigger)
+    local _, base = rivet.position(p.ship)
+    if not tx or not base or math.abs(ty - base - 2) > 0.35 then seen = nil; return end
+    local dist = (x - tx)^2 + (z - tz)^2
+    local dy = y - base
+    if dist > 225 or math.abs(dy) > 5 then t.ground = nil; return end
+    local function valid()
+      local live = ship_group(p.check)
+      return live and live.group == p.group and live.trigger == p.trigger and live.menu == p.menu
+          and live.ship == p.ship and live.prompt == p.prompt
+    end
+    if not t.activated then
+      if not valid() then seen = nil; return end
+      if not H.state().done.nefcity_1 and rivet.signal(p.group, "Activate") == false then seen = nil; return end
+      t.activated = true
+      if not H.state().done.nefcity_1 then H.state().ap_city_away = true; R.mark_changed() end
+      A.trace("ship", "activated city ship")
+    end
+    -- A level flag alone cannot put Scarstu on the native menu. Only prime this first visit
+    -- when the player approaches the pad with the coordinates. Leave the city story active.
+    if not H.state().done.nefcity_1 and not t.primed and R.state.access.scarstu and A.frames >= (t.prime_after or 0) then
+      local d = H.playable_on("scarstu")
+      if d and d.id == "scarstu_1" then
+        t.primed, t.pending = true, true
+        H.prime_one(d, "AP early ship", function(ok, why)
+          t.primed, t.pending, t.prime_after = ok, nil, A.frames + 300
+          A.trace("ship", "Scarstu", why)
+        end)
+      end
+    end
+    if request and not t.pending and A.frames >= request.after then
+      local board = t.enter and valid() and boarding(t.enter, p)
+      if not board then seen = nil; return end
+      request, t.ground, t.cool = nil, nil, A.frames + 120
+      if rivet.signal(board, "In") ~= false then A.trace("ship", "requested native cockpit") end
+      return
+    end
+    if request or H.state().done.nefcity_1 then return end
+    -- The skipped parade leaves this one objective incomplete. A normal landing needs no
+    -- input shim. Require a grounded approach and a new jump for each cockpit entry.
+    if not t.enter or dist > 9 or dy < -0.2 or dy > 2.6 then t.ground = nil; return end
+    if dy < 0.28 then t.ground = A.frames; return end
+    if not t.ground or A.frames - t.ground > 90 or dy < 1.1 or dist > 5 or A.frames < (t.cool or 0) then return end
+    t.ground, t.cool = nil, A.frames + 120
+    local board = valid() and boarding(t.enter, p)
+    if not board then seen = nil; return end
+    if rivet.signal(board, "In") ~= false then A.trace("ship", "jump opened native cockpit") end
+  end
+
+  local function open_door()
+    for _, entry in ipairs(rivet.script_nodes("SimpleMoverAction", 24)) do
+      local mover = node(entry.component, "SimpleMoverAction", true)
+      local door = actor(mover, "weapons check door", "Start")
+      if door then
+        local dx, dy, dz = rivet.position(door)
+        if not dx or math.abs(dx-14) > 0.3 or math.abs(dy-513) > 0.3 or math.abs(dz-3.5) > 0.3 then return end
+        for _, edge in ipairs(mover.inputs or {}) do
+          if edge.from and edge.from.class == "SetActorAction" then
+            local set = node(edge.from.component, "SetActorAction")
+            local target = follow(set, "SimpleMoverAction")
+            if set and set.zone == mover.zone and target and target.component == mover.component and #set.outputs == 1
+                and actor(set, "weapons check door_closed") and actor(set, "weapons check door_open", "Value") then
+              if rivet.signal(set.component, "In") ~= false then A.trace("pub", "opened weapons check door") end
+              return
+            end
+          end
+        end
+      end
+    end
+  end
+  local function step()
+    if request then
+      if R.state ~= request.state or R.state.run ~= request.run or not A.ready() or A.frames > request.expires then
+        if R.state == request.state and A.frames > request.expires then item_notice("Ship menu timed out. Jump at the ship prompt.") end
+        request, seen = nil, nil
+      elseif R.loading or not available() or R.state.current_planet ~= CITY or A.frames < request.after
+          or not RANDO_TRAVEL or (RANDO_TRAVEL.last_checkpoint or {}).name ~= PAD then
+        seen = nil
+        return
+      end
+    end
+    local mode = visit()
+    if not mode then seen = nil; return end
+    local hero = rivet.hero()
+    if not hero or hero == 0 then seen = nil; return end
+    if not seen or seen.mode ~= mode or seen.state ~= R.state or seen.load ~= R.loads_seen or seen.hero ~= hero then
+      seen = {mode=mode, state=R.state, load=R.loads_seen, hero=hero, next_scan=0}
+    end
+    if A.frames < seen.next_scan then return end
+    local x,y,z = rivet.position(hero)
+    if not x then return end
+    if mode == "pub" then
+      -- The inside of the pub is on the negative-Z side. Never open the door on the way in.
+      seen.next_scan = A.frames + 10
+      if z < 3.5 and (x-14)^2 + (y-513)^2 + (z-3.5)^2 < 12 then
+        seen.next_scan = A.frames + 60
+        open_door()
+      end
+    elseif math.abs(x+104) < 20 and math.abs(y-24) < 8 and math.abs(z+159) < 20 then
+      ship_tick(seen, x, y, z)
+    else
+      seen.next_scan = A.frames + 12
+      seen.ground = nil
+    end
+  end
+  function A.travel_frame()
+    if A.frames < retry or (not seen and A.frames % 10 ~= 0) then return end
+    local ok, err = pcall(step)
+    if not ok then
+      seen, retry = nil, A.frames + 120
+      A.trace("travel", "waiting for scene", err)
+    end
   end
 end
 
@@ -1306,6 +1655,7 @@ function A.tick()
 end
 pcall(rivet.on_frame, function()
   A.frames = A.frames + 1
+  A.travel_frame()
   if notices[1] then pcall(show_notice) end
   if A.purchases[1] then handle_purchase() end
   if A.frames % 5 == 0 then
@@ -1465,8 +1815,6 @@ do
   end
 end
 
-local function count(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end; return n end
-
 function A.state_name()
   if RANDO_SEED and not RANDO_SEED.ap then return "wrong_seed" end
   if RANDO_SEED and A.seed_text and RANDO_SEED.seed ~= A.seed_text then return "wrong_seed" end
@@ -1492,7 +1840,8 @@ function ap_status()
     "state=" .. A.state_name(),
     "seed=" .. tostring(RANDO_SEED and RANDO_SEED.seed or ""),
     "received=" .. tostring(S and S.ap_received or 0),
-    "checked=" .. tostring(S and (count(S.collected) + count(S.ap_levels) + count(S.ap_shop)) or 0),
+    "checked=" .. tostring(S and (count(S.collected) + count(S.ap_levels) + count(S.ap_shop)
+                                 + count(S.ap_objective_checks) + count(S.ap_arena_wins)) or 0),
     "complete=" .. ((S and S.campaign_complete) and "1" or "0"),
     "bolts=" .. tostring(S and R.bolts_collected() or 0),
     "restored=" .. (R.restored and "1" or "0"),
@@ -1557,6 +1906,8 @@ function ap_checks(page)
   for lid in pairs(S.collected) do keys[#keys + 1] = lid end
   for lid in pairs(S.ap_levels or {}) do keys[#keys + 1] = lid end
   for lid in pairs(S.ap_shop or {}) do keys[#keys + 1] = lid end
+  for lid in pairs(S.ap_objective_checks or {}) do keys[#keys + 1] = lid end
+  for i = 1, count(S.ap_arena_wins) do keys[#keys + 1] = "arena:" .. i end
   table.sort(keys)
   page = math.max(1, math.tointeger(page) or 1)
   local out = {}
@@ -1735,6 +2086,8 @@ function ap_report()
       for _ in pairs(S.ap_shop or {}) do bought = bought + 1 end
       add("  checked %d RatchetRA locations, %d level-ups and %d purchases; items given %d; Gold Bolts %d", collected,
           levels, bought, S.ap_received or 0, R.bolts_collected())
+      add("  story objective checks %d, distinct Battleplex wins %d/15 (%s)", count(S.ap_objective_checks),
+          count(S.ap_arena_wins), table.concat(GEN.sorted_keys(S.ap_arena_wins or {}), ", "))
       add("  AP notices waiting %d, currency payouts pending %d", #notices, #(S.currency_queue or {}))
       local addr = A.shop_channel()
       add("  repair helper %s, last repair %s",

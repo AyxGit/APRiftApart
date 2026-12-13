@@ -46,6 +46,28 @@ class Collectibles(DefaultOnToggle):
     display_name = "Spybots and Lorbs"
 
 
+class ShuffleHoverboots(DefaultOnToggle):
+    """Put Hoverboots in the item pool. Logic requires them for Torren IV and Ardolis.
+    Turn off to receive them from Archipelago at the start."""
+    display_name = "Shuffle Hoverboots"
+
+
+class ShuffleMapOMatic(Toggle):
+    """Put Map-O-Matic in the item pool. Leave off to receive it from Archipelago at the start."""
+    display_name = "Shuffle Map-O-Matic"
+
+
+class StoryObjectiveChecks(Toggle):
+    """Check the first Gastropub meeting on Scarstu in addition to the story mission. Experimental, filler only."""
+    display_name = "Story Objective Checks"
+
+
+class ArenaChecks(Toggle):
+    """Each different Battleplex challenge you win sends one check, up to 15. Replays do not count.
+    The three cup locations wait for their own cup completions. Experimental, filler only."""
+    display_name = "Arena Checks"
+
+
 class ShopChecks(Toggle):
     """Each of Ms. Zurkon's 16 weapon purchases sends a check. With the AP shop helper installed, buying a check
     spends bolts and the helper takes back the shop copy. Archipelago decides which item goes to which player.
@@ -183,6 +205,10 @@ class RiftApartOptions(PerGameCommonOptions):
     arsenal_restored_weapons: ArsenalRestoredWeapons
     armor_pods: ArmorPods
     collectibles: Collectibles
+    shuffle_hoverboots: ShuffleHoverboots
+    shuffle_map_o_matic: ShuffleMapOMatic
+    story_objective_checks: StoryObjectiveChecks
+    arena_checks: ArenaChecks
     shop_checks: ShopChecks
     shop_progression_max_price: ShopProgressionMaxPrice
     starting_weapons: StartingWeapons

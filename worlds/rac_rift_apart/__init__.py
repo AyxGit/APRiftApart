@@ -17,7 +17,7 @@ from .locations import LOCATION_GROUPS, LOCATION_NAME_TO_ID, LOCATIONS, SEGMENTS
 from .options import RiftApartOptions
 from .regions import create_regions, set_completion
 
-WORLD_VERSION = "0.4.5"
+WORLD_VERSION = "0.4.6"
 
 
 def launch_client(*args: str) -> None:
@@ -80,6 +80,9 @@ class RiftApartWorld(World):
         slot_data = (getattr(self.multiworld, "re_gen_passthrough", None) or {}).get(self.game)
         if not slot_data:
             return
+        # Earlier versions always precollected both gadgets, including Hoverboots.
+        if "shuffle_hoverboots" not in slot_data:
+            self.options.shuffle_hoverboots = self.options_dataclass.type_hints["shuffle_hoverboots"].from_any(False)
         for name, option_type in self.options_dataclass.type_hints.items():
             if name in slot_data:
                 setattr(self.options, name, option_type.from_any(slot_data[name]))
@@ -89,7 +92,10 @@ class RiftApartWorld(World):
     def generate_early(self) -> None:
         self.apply_tracker_slot_data()
         start = [f"access:{SEGMENTS[seg]['planet']}" for seg in data.HUB_START]
-        start += list(data.ALWAYS_START)
+        if not self.options.shuffle_hoverboots:
+            start.append("hoverboots")
+        if not self.options.shuffle_map_o_matic:
+            start.append("map_o_matic")
 
         locked = [key for key, value in data.ITEMS.items()
                   if value["category"] == "coordinates" and key not in start]
@@ -122,7 +128,7 @@ class RiftApartWorld(World):
     def create_items(self) -> None:
         room = len(self.location_keys)
         # locations that only take filler (Spybots, Lorbs, hero levels) need that much filler in the pool
-        filler_only = sum(1 for key in self.location_keys if excluded(LOCATIONS[key]))
+        filler_only = sum(1 for key in self.location_keys if excluded(LOCATIONS[key], bool(self.options.arena_checks)))
 
         def fits(keys: list[str]) -> bool:
             filler = sum(1 for key in keys if classification(key) == ItemClassification.filler) + room - len(keys)
@@ -210,6 +216,10 @@ class RiftApartWorld(World):
             "arsenal_restored_weapons": bool(self.options.arsenal_restored_weapons),
             "armor_pods": bool(self.options.armor_pods),
             "collectibles": bool(self.options.collectibles),
+            "shuffle_hoverboots": bool(self.options.shuffle_hoverboots),
+            "shuffle_map_o_matic": bool(self.options.shuffle_map_o_matic),
+            "story_objective_checks": bool(self.options.story_objective_checks),
+            "arena_checks": bool(self.options.arena_checks),
             "shop_checks": bool(self.options.shop_checks),
             "shop_progression_max_price": self.options.shop_progression_max_price.value,
             "death_link": bool(self.options.death_link),

@@ -27,7 +27,7 @@ class TestDefaults(RiftApartTestBase):
             self.assertTrue(self.can_fly(state, seg), seg)
 
     def test_zurkies_waits_for_nefarious_city(self) -> None:
-        """The ship does not travel while Nefarious City's story runs, so Zurkie's needs it done."""
+        """Generation keeps the city requirement until the early return works without manual help."""
         state = self.fresh_state()
         self.assertFalse(self.can_fly(state, "scarstu_1"))
         self.give(state, visit_event("nefcity_1"))
@@ -98,10 +98,23 @@ class TestDefaults(RiftApartTestBase):
     def test_starting_inventory(self) -> None:
         start = {item.name for item in self.multiworld.precollected_items[self.player]}
         for name in ("Coordinates: Corson V", "Coordinates: Nefarious City", "Coordinates: Scarstu Debris Field",
-                     "Hoverboots", "Map-O-Matic"):
+                     "Map-O-Matic"):
             self.assertIn(name, start)
+        self.assertNotIn("Hoverboots", start)
+        boots = [item for item in self.multiworld.itempool if item.player == self.player and item.name == "Hoverboots"]
+        self.assertEqual(len(boots), 1)
+        self.assertTrue(boots[0].advancement)
         weapons = start & self.world.item_name_groups["Weapons"]
         self.assertEqual(len(weapons), 2)
+
+    def test_hoverboots_gate_both_visits(self) -> None:
+        state = self.fresh_state()
+        self.give(state, visit_event("nefcity_1"), "Coordinates: Torren IV", "Coordinates: Ardolis")
+        for seg in ("torren_1", "ardolis_1"):
+            self.assertFalse(self.can_fly(state, seg))
+        self.give(state, "Hoverboots")
+        for seg in ("torren_1", "ardolis_1"):
+            self.assertTrue(self.can_fly(state, seg))
 
 
 class TestGoldBoltGoal(RiftApartTestBase):

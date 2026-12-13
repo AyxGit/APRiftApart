@@ -4,9 +4,8 @@ Play **Ratchet & Clank: Rift Apart** on PC in an [Archipelago](https://archipela
 Find planet coordinates, buy checks at Ms. Zurkon's shop and send items across games. APRiftApart builds on
 [MegaRay's RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA).
 
-> **0.4.5 is a playtest build.** Epic testing confirmed that shop purchases can send a check without
-> keeping the weapon, that a later AP delivery equips it, and that checked rows can lock. The new HUD
-> messages and recovery commands have automated coverage. They still need a live multiworld test.
+> **0.4.6 is a playtest build.** It adds a way back to the ship, an early Scarstu route, two gadget
+> options and optional Gastropub and arena checks. The early route still needs testing across saves.
 >
 > [Setup guide](worlds/rac_rift_apart/docs/setup_en.md) · [Options and game rules](worlds/rac_rift_apart/docs/en_Ratchet%20&%20Clank%20Rift%20Apart.md) · [Run checklist](RUN_CHECKLIST.md) · [Playtest steps](PLAYTEST.md)
 
@@ -38,12 +37,24 @@ Archipelago Launcher first.
 
 Planet shuffle is on for Archipelago seeds. There are **10 destinations and 14 story visits**.
 The parade can end after the wrench. Corson V, Nefarious City and Scarstu Debris Field have starting
-coordinates. Complete Nefarious City's opening story to reach the hub. **Sargasso needs its own coordinates**
+coordinates. The generator still assumes the city is finished before other visits. **Sargasso needs its own coordinates**
 unless your slot starts with them. Viceron also needs Phantom Dash from Nefarious City and Hurlshot from Torren IV.
 
 The **Burst Pistol** is in the weapon pool. With `starting_weapons: 0` you can start with just the wrench.
 The first Progressive copy grants the weapon. Weapon level checks begin at level 2. An enabled XP cap holds
 a weapon at the start of its allowed level once RatchetRA can read its records.
+
+## Return to the ship
+
+Once the hub starts, use **`/ship`** in the connected client or hold **LB + RB + LT + RT + Back/View**
+on one XInput controller while the game has focus. On a PlayStation layout use L1 + R1 + L2 + R2
+and the button mapped to Back/Select. The controller must expose XInput to Windows.
+
+This loads the city ship checkpoint and requests the game's own cockpit. The game can autosave.
+Use it during normal gameplay outside menus, cinematics, transitions and the finale. It does not
+finish your current visit or grant coordinates. If the ship prompt appears, jump to board.
+On the first visit to Zurkie's, approach the weapons-check door from inside after the meeting to
+leave before winning a challenge. See the [route and character tests](PLAYTEST.md#early-ship-test-on-epic).
 
 ## Shop checks and item messages
 
@@ -95,8 +106,13 @@ mission can strand you. Changing coordinates cannot rewind story progress. Read 
 
 - **Locations** include 25 Gold Bolts, 19 story missions, six side activities, 27 armor pods, 10 Spybots and
   12 Lorbs. Options add shop purchases, weapon levels 2–5, hero levels 2–20 and up to 40 Raritanium checks.
+- **Gadget options** put Hoverboots in the pool by default and give Map-O-Matic at the start.
+  Set `shuffle_hoverboots` and `shuffle_map_o_matic` independently. Version 0.4.5 starts with both.
+- **Optional Scarstu checks** add the first Gastropub meeting with `story_objective_checks`
+  and one check per distinct Battleplex victory with `arena_checks`. Both default off during playtesting.
+  See the [YAML example](worlds/rac_rift_apart/docs/setup_en.md#make-your-yaml).
 - **Items** include coordinates, 20 weapons (29 with ARSENAL_RESTORED), Omega upgrades, Box Breaker,
-  Glitch, Omniglove and 21 armor pieces. Hoverboots and Map-O-Matic start in the slot. Filler includes
+  Glitch, Omniglove and 21 armor pieces. Filler includes
   Bolts and Raritanium, with weapon XP as an option.
 - **Progressive weapons** unlock additional levels as more copies arrive. The final copy can grant Omega
   when enabled. Small pools may combine steps. Multipliers adjust Bolts, Raritanium, weapon XP and hero XP.

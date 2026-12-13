@@ -44,6 +44,10 @@ game: "Ratchet & Clank: Rift Apart"
   armor_pods: true
   collectibles: true
   starting_weapons: 2
+  shuffle_hoverboots: true
+  shuffle_map_o_matic: false
+  story_objective_checks: true  # opt in to the Gastropub meeting
+  arena_checks: true            # opt in to 15 distinct victories
   # 0.2.0, all off by default
   progressive_weapons: manual_leveling    # weapons as in the Ratchet & Clank 3 world
   weapon_level_checks: up_to_level_5
@@ -52,7 +56,14 @@ game: "Ratchet & Clank: Rift Apart"
   weapon_xp_multiplier: 2
 ```
 
-The options are explained on the game page.
+Use matching builds of the world and Lua bridge for these four new settings. Generate a new seed.
+Each gadget arrives at the start if its shuffle option is off, or as one randomized item if it is on.
+Hoverboots gate Torren IV and Ardolis in logic. Story pickups may still grant equipment early.
+
+Both Scarstu options default off. The meeting checks once after the cinematic. Arena checks count
+different challenges won in any order. Replaying a win does not count. With arena checks enabled,
+each existing cup location waits for its own completion. These experimental checks and the three
+individually tracked cups hold filler during playtesting.
 
 ## Play
 
@@ -74,6 +85,14 @@ Coordinates are all you need to land there (Torren IV and Ardolis don't wait for
 RatchetRA on its own); only the story's own order still applies: a second visit after the first, and Viceron after
 the stories that give Phantom Dash (Nefarious City) and the Hurlshot (Torren IV).
 
+After the hub starts, use `/ship` or hold LB + RB + LT + RT + Back/View together on one XInput
+controller with the game in focus. Release the buttons before repeating. The city checkpoint can
+autosave. Use this during ordinary play, outside cutscenes, combat, menus and the finale.
+It opens the native cockpit without granting coordinates or marking a mission complete.
+Jump at the prompt if the cockpit does not open automatically. On the first Scarstu visit the
+weapons-check door can open from inside after the meeting, before an arena win.
+The generator still expects Nefarious City to be finished first.
+
 The client log tells you what it is waiting for. Useful commands:
 
 | Command | What it does |
@@ -87,6 +106,7 @@ The client log tells you what it is waiting for. Useful commands:
 | `/shop_text on` / `off` | With `shop_checks`, on Windows: her weapon descriptions say what buying each sends (on by default), or go back to the game's own text |
 | `/debug on` | Write every action of the game bridge to rivet_hook's log (`/debug off` stops it) |
 | `/audit` | Compare coordinates, gadgets and base weapons with the connected slot's receipts |
+| `/ship` | Return to Nefarious City's ship from normal gameplay after the hub starts |
 | `/repair list` | Show the local recovery commands and supported items |
 
 ### Local save repairs
@@ -148,8 +168,7 @@ items back from other players. Reconnect to the same seed and slot and verify wi
   say **from your own world**. These notices wait while the shop is open. The Omega inventory scan stays
   in the log. A receipt confirms the AP item arrived. Check `/report` for pending currency payouts.
 
-- Your starting items (three planets' Coordinates, Hoverboots, the Map-O-Matic and your starting weapons) arrive from
-  the server just after the game starts.
+- The server sends your starting coordinates, unshuffled gadgets and starting weapons after the game starts.
 - Ms. Zurkon still sells ammo and armor. Her weapon slots are closed, because weapons come from the multiworld, unless
   your YAML turns on `shop_checks`. For shop checks, confirm that `/report` says `shop helper ready` before buying.
   A purchase checks a location and spends bolts. Only the reward assigned by Archipelago should stay in your inventory.

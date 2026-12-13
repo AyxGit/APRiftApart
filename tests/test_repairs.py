@@ -93,6 +93,59 @@ def test_manual_grant_suppression_survives_save_reload():
     assert status(later)["received"] == "0"
 
 
+@pytest.mark.parametrize("route", ["ship", "story"])
+@pytest.mark.parametrize("source", ["absent", "manual", "removed", "received"])
+def test_sargasso_arrival_after_local_repair_and_reload(route, source):
+    """Check the hub's landing decision after Nefarious City, up to the native flight."""
+    from test_lua_bridge import SEED, SHOP
+
+    g = setup()
+    receive(g, "access:corson_v", "access:nefarious_city", "access:scarstu", "hoverboots", "map_o_matic")
+    g.lua.execute("""
+        RANDO.state.current_planet = 'nefarious_city'
+        local h = RANDO_HUB.state()
+        h.started, h.phase = true, 'hub'
+        h.done.corson_intro, h.done.nefcity_1, h.n_done = 1, 1, 2
+    """)
+    key = "access:sargasso"
+    if source != "absent":
+        assert apply(g, "add", key).startswith("add ")
+    if source in ("removed", "received"):
+        assert apply(g, "remove", key).startswith("remove ")
+    if source == "received":
+        receive(g, key)
+
+    saved = g.call("rando_export_chunk", 1)
+    later = Game(RATCHETRA)
+    later.call("ap_set_seed", SEED, SHOP)
+    assert later.run_until(lambda: status(later)["state"] == "restoring")
+    assert later.eval(f"rando_import_state((function() {saved} end)())")
+    assert later.run_until(lambda: status(later)["shuffle"] == "on")
+    opened = source in ("manual", "received")
+    assert later.eval("RANDO_HUB.playable_on('sargasso') ~= nil") is opened
+    assert later.eval("RANDO_HUB.playable_on('scarstu') ~= nil")
+    assert ("access:sargasso=open*" in later.call("ap_repair_state")) == (source == "manual")
+
+    if route == "ship":
+        later.fire("PlanetMenuAcceptEvent", DestinationCheckpointName="CHK_SARG_GELFACTORY_LANDINGPAD",
+                   InterplanetaryCheckpointName="CHK_TRANSITION_TO_SARG")
+        assert later.eval("RANDO_HUB.menu.planet") == "sargasso"
+    else:
+        # The game's automatic trip at the end of the city has no ship event.
+        later.lua.execute("RANDO_HUB.session.finished_frame = RANDO_HUB.frame")
+    later.lua.execute("RANDO.state.current_planet = 'sargasso'")
+    assert later.eval("RANDO_HUB.on_arrival('sargasso', 'nefarious_city')")
+    if opened:
+        assert later.eval("RANDO_HUB.state().current") == "sargasso_1"
+        assert "travel away" in later.call("ap_repair_state", "remove", key)
+    elif route == "ship":
+        assert later.eval("RANDO_HUB.state().sent_back") == 1
+    else:
+        assert later.eval("RANDO_HUB.order_kept.pid") == "sargasso"
+    assert not checks(later)
+    assert status(later)["received"] == ("6" if source == "received" else "5")
+
+
 def test_held_extra_weapon_removal_cannot_trigger_a_vendor_or_level_check():
     g = setup()
     activate(g)

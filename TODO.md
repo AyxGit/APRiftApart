@@ -1,25 +1,26 @@
 # TODO: checks that need more readings from the game
 
-With every option on, a slot has 217 locations (253 with ARSENAL_RESTORED). The aim is about 300. The checks below
-have a game event that could drive them, found with rivet_hook on 3.630.1.0, but each needs more readings from the
-game before it can be built: what the event's fields hold when it fires, and how many there are.
+The checks below need more readings from the PC game on 3.630.1.0. Some have experimental
+implementations that still need live validation. See the [run checklist](RUN_CHECKLIST.md).
 
 How to take a reading: with the game open, run rivet_hook's `tools/rivetctl.py event.watch <EventClass> on`, do the
 thing in the game, then save the output of `tools/rivetctl.py event.captures <EventClass>`. Note what you did and when.
 `event.info <EventClass>` lists a class's fields.
 
-## Zurkie's Battleplex challenges (about 15)
+## Zurkie's Battleplex challenges (15)
 
-Each challenge, not only each cup (the three cups are already locations, from RatchetRA). The game's own Bolt reward
-stays; the location adds an item, and other players can send Bolts back as filler.
+The optional `arena_checks` setting counts the first victory in each different challenge.
+The three existing cups wait for full cup completion with this setting enabled. Test with a new seed.
 
 - Seen so far: `ZurkieArenaSelectAcceptEvent` has a `ChallengeMissionName` field, so each challenge is its own
   mission. `HUDMessageArenaWaveCompletedEvent` and the `UIArenaMenu*` events have no fields.
-- Needed: the mission names of every challenge, and which event says a challenge was won (probably
-  `MissionCompleteEvent`, whose `MissionName` RatchetRA already reads). Play one challenge to the end with
-  `ZurkieArenaSelectAcceptEvent`, `MissionCompleteEvent` and `MissionObjectiveCompleteEvent` watched.
-- Count: 5 Silver and 5 Gold challenges according to guides; the Bronze count is unknown. Silver opens after the
-  Torren IV and Cordelion stories, Gold late in the game, so the logic needs those visits.
+- On December 13 Epic showed Bronze 0/5. Read-only mission queries recognized the suffixes
+  A1–A6, B1–B3, B6, C1–C3, C5 and C6 under `MIS_ZURK_ARENA_CHALLENGE_`. The scene graph also
+  mentioned B4, B5 and C4, which the mission queries rejected. Do not infer menu order from suffixes.
+- Confirm which suffix goes with each challenge and verify `MissionCompleteEvent` or mission state 4
+  on a victory. Record loss, replay, abandonment and cup completion separately. The 15 victories
+  have been simulated. No live victory was required to open the pub exit in the test.
+- Check Silver after Torren IV and Cordelion and Gold after Viceron in a shuffled game.
 
 ## Weapon upgrades (Raritanium), 3 to 5 per weapon (60 to 100)
 
@@ -33,6 +34,10 @@ layout doesn't matter. Raritanium is already filler in the pool.
   with `progressive_weapons` an upgrade check needs that weapon's Progressive items.
 
 ## Boss fights and story objectives (about 8, or dozens)
+
+The first live Gastropub meeting provided a complete objective sequence. The experimental
+`story_objective_checks` option uses that sequence. Verify a normal meeting and a skipped scene
+against a new server before adding more objectives.
 
 Bosses sit inside story-mission locations today. Separate checks for the fights (Seekerpede, Francois, the Fixer,
 the Cordelion boss, the Zordoom warden; Emperor Nefarious is the goal), or for every objective of the story.

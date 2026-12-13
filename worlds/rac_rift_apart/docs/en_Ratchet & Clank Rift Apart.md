@@ -22,16 +22,19 @@ come from those planets' stories, as in the base game; Viceron needs both.
 - Weapons (20; 29 with the ARSENAL_RESTORED mod)
 - Omega upgrades for each weapon (an Omega upgrade received first brings its weapon with it)
 - Or, with `progressive_weapons`, a stack of **Progressive** items per weapon instead of the two above (see below)
-- Gadgets: Box Breaker, Glitch, Omniglove
+- Gadgets include Box Breaker, Glitch, Omniglove, Hoverboots and optionally Map-O-Matic
 - 21 armor pieces
 - Bolts and Raritanium, and optionally weapon XP (2000, 5000 or 10000 at a time)
 
-Hoverboots and the Map-O-Matic are always given at the start, along with a few random weapons (option).
+By default `shuffle_hoverboots` is on and `shuffle_map_o_matic` is off. Turn either off to start
+with that item. The number of random starting weapons is a separate option.
 
 ## What counts as a location?
 
 - The 25 Gold Bolts
 - Each planet's story missions
+- The first Gastropub meeting with `story_objective_checks` and up to 15 different Battleplex wins
+  with `arena_checks`. These options default off while being tested.
 - 6 side activities (Zurkie's Battleplex cups and others)
 - 27 armor pods: pocket dimensions, Zurkie's challenges, the Lorb monk (option)
 - 10 Spybots and 12 Lorbs (option; these only ever hold filler)

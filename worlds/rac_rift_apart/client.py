@@ -45,6 +45,7 @@ from .items import GAME_NAME, ITEMS, ITEM_ID_TO_KEY
 from .locations import LOCATION_ID_TO_KEY, LOCATION_KEY_TO_ID, LOCATIONS
 from .hero_health import parse_answer, zero_health
 from .repairs import Repairs
+from .ship import ShipShortcut
 from .vendor_text import ProcessMemory, VendorText, lock_labels, reward_text
 
 PROTOCOL = "4"
@@ -183,6 +184,15 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
         logger.info("Asking the game for a report.")
         return True
 
+    def _cmd_ship(self) -> bool:
+        """Return to the city cockpit during gameplay. The game may autosave."""
+        status = self.ctx.game_status
+        if not self.ctx.seed_text or status.get("state") != "ready" or status.get("seed") != self.ctx.seed_text:
+            logger.warning("Connect the matching game and Archipelago slot before using /ship.")
+            return False
+        self.ctx.ship_request = (self.ctx.seed_text, int(status.get("run", 0)))
+        return True
+
     def _cmd_audit(self) -> bool:
         """Compare your local planets, gadgets and base weapons with this slot's AP receipts."""
         return self.ctx.repairs.queue(self.ctx, "audit")
@@ -244,6 +254,7 @@ class RiftApartContext(CommonContext):
         self.last_econ_error = ""
         self.want_debug = False           # /debug: the bridge's trace (ap_status says whether it is on)
         self.want_report = False          # /report: asked for, answered at the next poll
+        self.ship_request: tuple[str, int] | None = None
         self.report_dir: str | None = None    # where reports go (default: Archipelago's logs folder)
         self.deaths_seen: int | None = None   # the game's death count last seen (None: not looked at yet)
         self.pending_kill: str | None = None  # a DeathLink from someone else, until the game has passed it on
@@ -354,6 +365,7 @@ class RiftApartContext(CommonContext):
         return ui
 
     async def disconnect(self, allow_autoreconnect: bool = False) -> None:
+        self.ship_request = None
         self.repairs.reset()
         self.slot_data = {}
         if not self.vendor_text_busy:
@@ -380,6 +392,7 @@ class RiftApartContext(CommonContext):
         return f"ap-{seed}-{self.slot}"
 
     async def tick(self) -> None:
+        ship, self.ship_request = self.ship_request, None
         try:
             status = parse_status(await self.game_call("ap_status"))
         except LuaError as error:
@@ -398,6 +411,16 @@ class RiftApartContext(CommonContext):
                          f"install the matching lua/20_ap_bridge.lua.")
             return
         await self.playtest_requests(status)
+        if ship:
+            seed, run = ship
+            if (status.get("state") == "ready" and status.get("seed") == seed == self.seed_text
+                    and status.get("run") == str(run)):
+                try:
+                    logger.info("%s", await self.game_call("ap_ship", seed, run))
+                except LuaError as error:
+                    logger.warning("Ship unavailable. Check the 0.4.6 bridge installation. %s", error)
+            else:
+                logger.warning("Ship request cancelled because the active game or slot changed.")
 
         state = status.get("state", "")
         if state != "ready" or status.get("seed") != self.seed_text:
@@ -748,6 +771,7 @@ class RiftApartContext(CommonContext):
 
 
 async def game_loop(ctx: RiftApartContext) -> None:
+    shortcut = ShipShortcut()
     while not ctx.exit_event.is_set():
         try:
             await ctx.tick()
@@ -760,10 +784,19 @@ async def game_loop(ctx: RiftApartContext) -> None:
             ctx.problem(str(error))
         except Exception as error:      # keep the client alive whatever the game answers
             logger.exception(f"Unexpected error talking to the game: {error}")
-        try:
-            await asyncio.wait_for(ctx.exit_event.wait(), POLL_SECONDS)
-        except asyncio.TimeoutError:
-            pass
+        deadline = time.monotonic() + POLL_SECONDS
+        while not ctx.exit_event.is_set() and time.monotonic() < deadline:
+            status = ctx.game_status
+            active = (shortcut.get_state is not None and ctx.seed_text and status.get("state") == "ready"
+                      and status.get("seed") == ctx.seed_text and status.get("shuffle") == "on")
+            if active and shortcut.pressed():
+                ctx.ship_request = (ctx.seed_text, int(status.get("run", 0)))
+                break
+            try:
+                await asyncio.wait_for(ctx.exit_event.wait(), min(0.05 if active else POLL_SECONDS,
+                                                                  deadline - time.monotonic()))
+            except asyncio.TimeoutError:
+                pass
 
 
 def launch(*args: str) -> None:

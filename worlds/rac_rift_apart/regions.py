@@ -4,8 +4,8 @@ The model is RatchetRA's planet shuffle ("hub") mode (03_rando_campaign.lua):
 
 * The game is a set of visits: one planet's story for one trip there (Sargasso, Savali and Zurkie's have two).
 * A visit can be played once you hold its planet's Coordinates, the visits it follows are done, and you have what it
-  requires. The prologue, Nefarious City and Zurkie's Battle Arena are open from the start.
-* Nefarious City's story is the hub's own: the ship does not travel while it runs, so every other visit waits for it.
+  requires. The prologue, Nefarious City and Zurkie's Battle Arena have starting coordinates.
+* Generation still expects the city to be finished. The early ship experiment required live intervention.
 * A visit's story hands out story abilities (Phantom Dash from Nefarious City, the Hurlshot from Torren IV).
 * The final battle needs every other visit done.
 
@@ -128,13 +128,20 @@ def create_regions(world: RiftApartWorld) -> None:
                 add_rule(location, lambda state, name=ITEMS[info.weapon].name: state.has(name, player))
         else:
             names, events = requirement_names(info.requires)
+            if world.options.arena_checks:
+                # Five distinct challenges per cup. The game opens Silver on the second visit and
+                # Gold after Viceron. Keep the original cup logic for older slots.
+                if (info.kind == "arena" and info.amount > 5) or info.key in ("side:zurkies_silver", "side:zurkies_gold"):
+                    events.extend(visit_event(v) for v in ("scarstu_1", "torren_1", "cordelion_1"))
+                if (info.kind == "arena" and info.amount > 10) or info.key == "side:zurkies_gold":
+                    events.extend(visit_event(v) for v in ("scarstu_2", "viceron_1"))
             if info.segment is None:
                 events += late      # found somewhere in the galaxy: only certain once everything is open
             needed = sorted(set(names) | set(events))
             if needed:
                 add_rule(location, lambda state, needed=needed: state.has_all(needed, player))
 
-        if excluded(info):
+        if excluded(info, bool(world.options.arena_checks)):
             location.progress_type = LocationProgressType.EXCLUDED
         elif info.kind == "weapon_level" and progressive(world):
             # as in the Ratchet & Clank 3 world: a level can hold another of your weapons' levels (level one weapon

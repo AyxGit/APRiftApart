@@ -29,7 +29,7 @@ class LocationInfo(NamedTuple):
     weapon: str | None = None   # weapon_level / vendor: the weapon, e.g. "weapon:enforcer"
     level: int = 0              # weapon_level / hero_level: the level reached
     price: int = 0              # vendor: what Ms. Zurkon asks for it, in Bolts
-    amount: int = 0             # raritanium: the total collected
+    amount: int = 0             # total Raritanium collected or distinct arena challenges won
 
 
 LOCATIONS: dict[str, LocationInfo] = {
@@ -70,6 +70,10 @@ LEVEL_KINDS = ("weapon_level", "hero_level")
 
 
 def included(world: RiftApartWorld, info: LocationInfo) -> bool:
+    if info.kind == "objective":
+        return bool(world.options.story_objective_checks)
+    if info.kind == "arena":
+        return bool(world.options.arena_checks)
     if info.kind == "weapon_level":
         return info.level <= world.options.weapon_level_checks.value and info.weapon in weapon_keys(world)
     if info.kind == "hero_level":
@@ -97,9 +101,9 @@ def unknown_abilities(info: LocationInfo) -> list[str]:
     return out
 
 
-def excluded(info: LocationInfo) -> bool:
+def excluded(info: LocationInfo, arena_checks: bool = False) -> bool:
     """Only filler goes here: RatchetRA says so, or its pickup event is not confirmed in the game yet."""
-    return info.filler_only or info.kind == "collectible"
+    return info.filler_only or info.kind == "collectible" or (arena_checks and info.key.startswith("side:zurkies_"))
 
 
 def non_progression(info: LocationInfo) -> bool:
@@ -110,6 +114,8 @@ def non_progression(info: LocationInfo) -> bool:
 LOCATION_GROUPS: dict[str, set[str]] = {
     "Gold Bolts": {i.name for i in LOCATIONS.values() if i.kind == "goldbolt"},
     "Story Missions": {i.name for i in LOCATIONS.values() if i.kind in ("planet", "story")},
+    "Story Objectives": {i.name for i in LOCATIONS.values() if i.kind == "objective"},
+    "Battleplex": {i.name for i in LOCATIONS.values() if i.kind == "arena" or i.key.startswith("side:zurkies_")},
     "Side Activities": {i.name for i in LOCATIONS.values() if i.kind == "side"},
     "Armor Pods": {i.name for i in LOCATIONS.values() if i.kind == "armor_source"},
     "Spybots": {i.name for i in LOCATIONS.values() if i.collectible == "spybot"},

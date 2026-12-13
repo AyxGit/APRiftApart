@@ -38,7 +38,7 @@ window).
 | # | Do | Should happen | Note |
 |---|---|---|---|
 | A1 | Wait at the title screen and the first level | The client says `Game connected`, then that the game is ready. `/game` says `connected.` | |
-| A2 | Play into the prologue | Your starting items arrive from the server: Coordinates, Hoverboots, Map-O-Matic, and your starting weapons as their first Progressive copy | |
+| A2 | Play into the prologue | The server sends starting Coordinates, Map-O-Matic and the first Progressive copies of starting weapons. Hoverboots wait for an AP receipt with default settings. | |
 | A3 | Pick up a Gold Bolt (or finish a story mission) | The HUD says `Archipelago: <location>`, nothing is paid out, and the client says `Sent 1 location check(s)` | |
 | A4 | In the server window: `/send Tester Progressive Enforcer` | The HUD says you got the Enforcer. A second `/send` says `Progressive Enforcer: up to level 2` (if the Enforcer was a starting weapon, the first `/send` already says so) | |
 | A5 | Fight with a capped weapon | Its XP bar stays at the start of its level and it never levels up. If it ever does, the HUD says it `is capped at level N` and no level check is sent: note how much XP that took | |
@@ -126,6 +126,68 @@ own client) or the server's admin tools. Change the YAML to:
 Install [Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases), open it from the Launcher and
 connect to the same slot. It should show the locations in logic, without needing your YAML. Note anything it shows
 as in logic that you couldn't reach.
+
+## Early ship test on Epic
+
+On December 13, 2026, a disposable 0.4.5 profile had starting coordinates for Corson V,
+Nefarious City and Scarstu. Nefarious City was at the Bazaar, Sargasso was inactive and
+Scarstu's first mission was inactive. The following steps used temporary changes in the
+running game. The release still expects the city to be completed first.
+
+| Test | Observed result |
+|---|---|
+| Warp to `CHK_NEFCITY_SHIP`, enable travel and change destination flags | The landing pad remained empty, including after a same-planet flight. |
+| Follow `CheckPlanetaryTravelAction` to the actor group containing `veh_escape_ship`, the prompt, jump trigger and planet menu. Activate that group. | The ship appeared and the X prompt reacted to proximity. X alone failed to board. |
+| Inspect the jump trigger | Boarding checked `MIS_INTRO / OBJ_INTRO_PASSIVE_SHIFT`. The skip completed the mission without recording that objective. |
+| On a jump in the boarding area, run the normal sequence after that check | The player confirmed X opened the native cockpit. Only Corson V appeared even with all ten level flags on. No second menu was needed. |
+| Restore the original travel and level flags, then use RatchetRA's `prime_one` for `scarstu_1` | `MIS_ZURK_01_VISIT_01` became active. Scarstu appeared in the cockpit alongside Corson V. The city stayed active and Sargasso stayed inactive. |
+| Select Scarstu in the cockpit | The game's menu selected `CHK_ZURK_00_DEFAULT`. The hub started `scarstu_1` and the game completed `OBJ_ZURK_01_GO_TO_ZURKONS`. Ratchet reached `CHK_ZURK_AREA_WEAP_CHECK`. The temporary boarding hook disabled itself on departure. |
+| Reach the Gastropub | The meeting played with Rivet's lines on Ratchet. Clank was absent. The game completed `OBJ_ZURK_03_PUB_ZURKON_CINE`, started `OBJ_ZURK_03_PUB_POST_MEET_ZURKON_CINE` and opened the Bronze Cup. |
+| Switch with `H.ensure_hero("rivet")` after the meeting | The player and a screenshot confirmed Rivet with Clank on her back. Verify dialogue on a fresh landing. The actor's internal name lagged behind the visible model in both directions. |
+| Return before the first arena win | The weapons-check door stayed shut. A one-time signal to the `SetActorAction` whose Value was `weapons check door_open` moved the door's `SimpleMover` to its open target. Rivet walked out and boarded the real ship. |
+| Fly to Corson V | `CHK_NEFCITY_START` loaded. The game showed Ratchet and Find Club Nefarious. Both missions stayed active at their previous objectives. Sargasso remained inactive. AP still showed one check and five receipts. |
+| Inspect the return state | The hub cleared its current visit and enabled all ten level flags. Restoring `nefcity_1` and the pre-flight travel settings returned the level mask and travel flag to zero. Retest the bridge's automatic handling on a fresh run. |
+
+This established an early round trip with manual interventions. The 0.4.6 bridge finds these actions
+again on each load. Finish the arena and the city's scripted rifts, then repeat
+the trips after reloading before changing generation rules. Never reuse
+an actor handle from a previous scene. The ship and boarding nodes must be identified in each scene.
+
+### Independent retest plan
+
+1. Confirm `/ship` rejects a disconnected or stale slot. Try it in the city, cancel, then jump to
+   board twice. Confirm only one cockpit opens per request. Test the controller chord separately.
+2. Travel to Scarstu. Verify Rivet, Clank, the visit and held coordinates. Check the meeting,
+   approach the closed door from the pub side and leave without finishing the cup.
+3. Return by ship. Check Ratchet's model, city objective, active missions, level flags and AP receipts.
+   Repeat with `/ship` from another planet. Reload and verify fresh handles.
+4. Test the shop and recovery checklist. Compare the server's checked locations and indexed
+   receipts with the HUD, inventory and save after reconnect. Never synthesize AP completion events
+   on the live server for the purpose of declaring a playtest passed.
+
+## Character by story visit
+
+The AP bridge takes RatchetRA's visit plan and applies `A.VISIT_HEROES` to the seed's copy.
+`tools/build_data.py` reads the same overrides. Use these as entry characters and leave later
+scripted switches to the game. Record the visible character, companion, spoken lines and next
+objective on first arrival, return and reload. A checkpoint name alone can be misleading.
+
+| Visit | Entry character | Epic evidence from this playtest |
+|---|---|---|
+| `corson_intro` | Ratchet | Parade tested, timeout can skip the wrench |
+| `nefcity_1` | Ratchet | Verified on return from Scarstu |
+| `sargasso_1` | Rivet | Pending |
+| `scarstu_1` | Rivet | Rivet and Clank verified after manual swap. Fresh landing pending |
+| `savali_1` | Ratchet | Pending |
+| `blizar_1` | Rivet | Pending |
+| `torren_1` | Rivet | Pending |
+| `cordelion_1` | Ratchet | Pending |
+| `scarstu_2` | Rivet | Pending |
+| `ardolis_1` | Ratchet | Pending |
+| `sargasso_2` | Rivet | Pending |
+| `savali_2` | Ratchet | Pending |
+| `viceron_1` | Rivet | Pending |
+| `finale` | Ratchet | Verify entry separately from switches during the fight |
 
 ## Optional: research for later features
 

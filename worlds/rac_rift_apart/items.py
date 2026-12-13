@@ -30,8 +30,8 @@ ITEMS_BY_NAME: dict[str, ItemInfo] = {info.name: info for info in ITEMS.values()
 ITEM_NAME_TO_ID: dict[str, int] = {info.name: info.id for info in ITEMS.values()}
 ITEM_ID_TO_KEY: dict[int, str] = {info.id: info.key for info in ITEMS.values()}
 
-# Gadgets some location needs; only these are progression.
-GATING_GADGETS = {req for loc in data.LOCATIONS.values() for req in loc["requires"]
+# Include whole-visit requirements as well as individual pickups.
+GATING_GADGETS = {req for loc in (*data.SEGMENTS, *data.LOCATIONS.values()) for req in loc["requires"]
                   if data.ITEMS.get(req, {}).get("category") == "gadget"}
 
 FILLER_KEYS = [key for key, value in data.ITEMS.items() if value["category"] == "filler"]
@@ -100,8 +100,8 @@ def item_pool_keys(world: RiftApartWorld) -> list[str]:
     """Every item key this slot puts in the pool, before filler and before anything is started with."""
     keys: list[str] = []
     keys += [key for key, value in data.ITEMS.items() if value["category"] == "coordinates"]
-    keys += [key for key, value in data.ITEMS.items()
-             if value["category"] == "gadget" and key not in data.ALWAYS_START]
+    # make_pool removes exactly one copy of each precollected gadget.
+    keys += [key for key, value in data.ITEMS.items() if value["category"] == "gadget"]
     if progressive(world):
         for weapon in weapon_keys(world):
             keys += [PROGRESSIVE_OF[weapon]] * steps(world, weapon)

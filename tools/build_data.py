@@ -139,6 +139,8 @@ def build(repo: Path) -> dict:
 
     db = read_assignment(data_text, "RANDO_DATA")
     segments_raw = read_assignment(camp_text, "C.SEGMENTS")
+    bridge = (ROOT / "lua" / "20_ap_bridge.lua").read_text(encoding="utf-8")
+    visit_heroes = read_assignment(bridge, "A.VISIT_HEROES")
     location_segment = read_assignment(camp_text, "C.LOCATION_SEGMENT")
     hub_start = read_assignment(camp_text, "C.HUB_START")
     hub_story = re.search(r'^C\.HUB_STORY\s*=\s*"([^"]+)"', camp_text, re.M).group(1)
@@ -155,7 +157,7 @@ def build(repo: Path) -> dict:
             "id": seg["id"],
             "planet": seg["planet"],
             "visit": seg.get("visit", 1),
-            "hero": seg.get("hero"),
+            "hero": visit_heroes.get(seg["id"], seg.get("hero")),
             "kind": seg.get("kind", "visit"),
             "title": seg.get("title", seg["id"]),
             "requires": list(seg.get("requires") or []),
@@ -210,6 +212,19 @@ def build(repo: Path) -> dict:
             "filler_only": loc.get("holds") == "filler",
             "experimental": bool(loc.get("experimental")),
             "collectible": loc.get("collectible"),
+        }
+
+    # The game uses nonconsecutive mission suffixes. Count distinct victories independently of play order.
+    locations["objective:scarstu_pub"] = {
+        "name": "Scarstu Debris Field: Gastropub Meeting", "kind": "objective",
+        "planet": "scarstu", "segment": "scarstu_1", "requires": [], "progression": False,
+        "filler_only": True, "experimental": True, "collectible": None,
+    }
+    for win in range(1, 16):
+        locations[f"arena:{win}"] = {
+            "name": f"Zurkie's Battleplex: Distinct Win {win}", "kind": "arena", "planet": "scarstu",
+            "segment": "scarstu_1" if win <= 5 else "scarstu_2", "requires": [], "progression": False,
+            "filler_only": True, "experimental": True, "collectible": None, "amount": win,
         }
 
     # ---------------------------------------------------------------- level-ups (Archipelago only)

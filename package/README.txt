@@ -12,6 +12,12 @@ With shop_checks enabled, look for "shop helper ready" in /report before buying.
 Reopen the shop after buying. Checked, unowned rows should show a padlock and
 AP SENT with shop text enabled. NO AP CHECK marks the one-bolt pistol.
 
+TRAVEL
+  Once the hub starts, use /ship in the connected client or hold LB + RB + LT + RT +
+  Back/View on one XInput controller with the game in focus. Use during normal play.
+  This loads the city ship checkpoint and can autosave. Jump at the ship prompt if needed.
+  You can leave the Gastropub through the weapons-check door after the first meeting.
+
 MULTIWORLD RECOVERY
   In the connected Rift Apart client, /audit compares your slot to local progress.
   Use /repair list for names, then preview one change such as /repair match Glitch,
