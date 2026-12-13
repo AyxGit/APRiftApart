@@ -115,6 +115,7 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 | `tools/helper_check.py` | Runs the helper's own exe checks on a `RiftApart.exe` without starting the game (needs LLVM) |
 | `tests/` | Runs RatchetRA's Lua scripts with the bridge in an embedded Lua 5.4 and drives them with the client; tests `rg_port.py` and `epic/` |
 | `PLAYTEST.md` | What to check in the game, step by step, and what to send back |
+| `TODO.md` | Checks still to add, and what each needs read from the game first |
 
 ## Testing
 
