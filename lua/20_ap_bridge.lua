@@ -834,7 +834,52 @@ end
 -- level-ups seen before the save was restored, capped weapons (every A.CAP_EVERY frames) and the multipliers
 -- (every A.ECONOMY_EVERY frames)
 A.frames = 0
+-- ------------------------------------------------------------------------------------------------------------
+-- planet shuffle (0.4.1). The world's logic is RatchetRA's planet shuffle: planets open with their Coordinates, from
+-- Nefarious City as the hub. RatchetRA keeps that OFF until the player presses its 0 key, so an Archipelago seed
+-- played the game's own story order instead (seen in the first playtest). The bridge switches it on once per save,
+-- through RatchetRA's own switch (RANDO_HUB.set_shuffle): before the parade of a New Game, the hub starts when the
+-- parade ends; in a run already past the parade, with the next New Game (RatchetRA never moves a run in progress).
+-- The 0 key still turns it off; that choice is kept (R.state.ap_shuffle_set stays, also over a New Game).
+-- ------------------------------------------------------------------------------------------------------------
+A.shuffle_note = nil
+function A.shuffle_pass()
+  local S = R.state
+  if not (A.ready() and S) or S.ap_shuffle_set then return end
+  S.ap_shuffle_set = true
+  R.mark_changed()
+  local H = RANDO_HUB
+  if not (H and H.set_shuffle and H.shuffle_off) then
+    A.shuffle_note = "15_rando_hub.lua is not loaded: the game's own story order is played"
+    log("RANDO-ERROR planet shuffle: " .. A.shuffle_note)
+    return
+  end
+  if H.shuffle_off() then
+    local ok, err = pcall(H.set_shuffle, true, "Archipelago")
+    A.shuffle_note = ok and "switched on" or ("could not switch it on: " .. tostring(err))
+  else
+    A.shuffle_note = "already on"
+  end
+  A.trace("planet shuffle", A.shuffle_note)
+end
+function A.shuffle_state()
+  if not (R.planet_shuffle_on) then return "unknown" end
+  if not R.planet_shuffle_on() then return "off" end
+  return (R.hub_active and R.hub_active()) and "on" or "waiting"
+end
+-- a New Game starts a fresh state: the player's 0-key choice stays (RatchetRA keeps planet_shuffle itself)
+local reset_for_new_game = R.reset_for_new_game
+if reset_for_new_game then
+  function R.reset_for_new_game(...)
+    local set = R.state and R.state.ap_shuffle_set
+    local result = reset_for_new_game(...)
+    if R.state and set then R.state.ap_shuffle_set = set end
+    return result
+  end
+end
+
 function A.tick()
+  pcall(A.shuffle_pass)
   if A.ready() and #A.early_events > 0 then
     local early = A.early_events
     A.early_events = {}
@@ -877,7 +922,7 @@ end
 
 -- protocol=2;bridge=..;kit=..;release=..;state=..;seed=..;received=..;checked=..;complete=0|1;bolts=..;
 -- restored=0|1;run=..;econ=off|waiting|on|error;caps=off|waiting|on|error;levels=..;debug=on|off;
--- shop=..;shop_owned=..;shop_info=..;shop_opens=..;deaths=..;raritanium=..[;error=..][;econ_error=..][;caps_error=..]
+-- shop=..;shop_owned=..;shop_info=..;shop_opens=..;deaths=..;raritanium=..;shuffle=off|waiting|on|unknown[;error=..][;econ_error=..][;caps_error=..]
 function ap_status()
   local S = R.state
   local fields = {
@@ -903,6 +948,7 @@ function ap_status()
     "shop_opens=" .. tostring(A.shop_opens),
     "deaths=" .. tostring(A.dl.deaths),
     "raritanium=" .. tostring(S and S.ap_raritanium or 0),
+    "shuffle=" .. A.shuffle_state(),
   }
   if A.gen_error then fields[#fields + 1] = "error=" .. A.gen_error:gsub("[;=]", ",") end
   if A.econ.error then fields[#fields + 1] = "econ_error=" .. A.econ.error:gsub("[;=]", ",") end
@@ -1074,6 +1120,11 @@ function ap_report()
       fns[#fns + 1] = name .. " " .. yes(rawget(rivet, name) ~= nil)
     end
     add("  functions: %s", table.concat(fns, ", "))
+  end)
+
+  section("planet shuffle", function()
+    add("  %s (bridge: %s); hub started %s, visits done %s", A.shuffle_state(), tostring(A.shuffle_note or "not set yet"),
+        yes(R.hub_active and R.hub_active()), tostring(S and S.hub and S.hub.n_done or 0))
   end)
 
   section("save", function()

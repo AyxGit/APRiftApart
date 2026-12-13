@@ -688,6 +688,7 @@ def test_the_bridge_knows_every_weapon_she_sells() -> None:
 def test_her_shop_opening_is_counted_and_shows_nothing() -> None:
     game = started(Game(RATCHETRA), SHOP)
     game.call("ap_shop_info", [["vendor:enforcer", "sends Hookshot to Alice", None]])
+    game.frame(40)                              # the bridge's own start-up notices (planet shuffle) come first
     before = len(game.notices)
     game.fire("UIWeaponVendorOpenEvent")
     game.fire("UIWeaponVendorOpenEvent")
@@ -814,3 +815,60 @@ def test_report_shows_shop_and_deathlink() -> None:
     assert "deaths 1; DeathLink kills 0" in report
     assert "PurchaseWeaponEvent: 1 seen" in report
     assert "PlayerDeathEvent: 1 seen" in report
+
+
+# ------------------------------------------------------------------------------------------------------------
+# planet shuffle (0.4.1): the logic is RatchetRA's hub; the bridge switches it on once per save
+# ------------------------------------------------------------------------------------------------------------
+def test_planet_shuffle_is_switched_on(game: Game) -> None:
+    game.frame(40)
+    assert game.eval("RANDO.state.planet_shuffle") is True
+    assert game.eval("RANDO.state.ap_shuffle_set") is True
+    assert status(game)["shuffle"] in ("waiting", "on")
+    assert "planet shuffle" in game.call("ap_report")
+
+
+def test_planet_shuffle_off_by_the_player_stays_off(game: Game) -> None:
+    game.frame(40)
+    game.eval("RANDO_HUB.set_shuffle(false, 'the 0 key')")
+    game.frame(40)
+    assert game.eval("RANDO.state.planet_shuffle") is None
+    assert status(game)["shuffle"] == "off"
+    # also over a New Game: the player's choice stays
+    game.eval("RANDO.reset_for_new_game('the prologue started')")
+    game.frame(40)
+    assert game.eval("RANDO.state.ap_shuffle_set") is True
+    assert game.eval("RANDO.state.planet_shuffle") is None
+
+
+def test_planet_shuffle_set_in_an_old_save_once_restored() -> None:
+    fresh = Game(RATCHETRA)
+    fresh.call("ap_set_seed", SEED, OPTIONS)
+    fresh.run_until(lambda: status(fresh)["state"] != "generating")
+    fresh.frame(40)
+    # still restoring: nothing is decided before the save is back
+    assert fresh.eval("RANDO.state.ap_shuffle_set") is None
+    assert fresh.call("rando_mark_restored") == "ok"
+    fresh.frame(40)
+    assert fresh.eval("RANDO.state.planet_shuffle") is True
+
+
+def test_planet_shuffle_outside_archipelago_is_left_alone() -> None:
+    plain = Game(RATCHETRA, bridge=False)
+    plain.frame(40)
+    assert plain.eval("RANDO.state == nil or RANDO.state.planet_shuffle == nil") is True
+
+
+def test_new_game_goes_to_the_hub_after_the_parade(game: Game) -> None:
+    game.frame(40)
+
+    def objective(name: str, state: int) -> None:
+        game.fire("ObjectiveStateChangedEvent", MissionName="MIS_INTRO", ObjectiveName=name, ObjectiveState=state)
+
+    objective("OBJ_INTRO_PARADE_START_CINE", 1)
+    game.frame(40)
+    assert game.eval("RANDO.state.planet_shuffle") is True      # kept by the New Game
+    objective("OBJ_INTRO_PARADE_PICKUP_WRENCH", 2)
+    objective("OBJ_INTRO_GOING_DOWN", 2)
+    game.frame(2500)
+    assert any("going to the hub" in line for line in game.logs), game.logs[-20:]

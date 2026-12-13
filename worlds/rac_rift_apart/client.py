@@ -69,6 +69,15 @@ ECONOMY_HELP = {
 }
 
 
+SHUFFLE_HELP = {
+    "on": "on: planets open with their Coordinates, Nefarious City is the hub",
+    "waiting": "on, starting with your next New Game (the hub starts once the opening parade is over)",
+    "off": "OFF: the game's own story order is played, which the seed's logic doesn't expect. "
+           "Press 0 in the game to turn it back on (it starts with your next New Game)",
+    "unknown": "not reported by the game",
+}
+
+
 CAPS_HELP = {
     "off": "off",
     "waiting": "waiting for RatchetRA to find your weapons (until then weapons level as normal; "
@@ -92,6 +101,8 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
                     f"seed {status.get('seed') or '-'}, items given {status.get('received')}, "
                     f"locations checked {status.get('checked')} (level-ups {status.get('levels', '0')}), "
                     f"Gold Bolts {status.get('bolts')}")
+        if "shuffle" in status:
+            logger.info(f"Planet shuffle: {SHUFFLE_HELP.get(status['shuffle'], status['shuffle'])}")
         wanted = {k: self.ctx.slot_data.get(k, 1) for k in MULTIPLIERS if self.ctx.slot_data.get(k, 1) != 1}
         econ = status.get("econ", "off")
         if wanted:
@@ -209,6 +220,7 @@ class RiftApartContext(CommonContext):
         self.vendor_text_off = False
         self.vendor_text_busy = False
         self.vendor_text_next = 0.0
+        self.shuffle_seen = ""                # planet shuffle as last told (ap_status shuffle=)
 
     # ------------------------------------------------------------------ server
     async def server_auth(self, password_requested: bool = False) -> None:
@@ -361,12 +373,28 @@ class RiftApartContext(CommonContext):
             if econ_error:
                 logger.warning(f"The game refused the multipliers: {econ_error}")
 
+        self.tell_shuffle(status.get("shuffle", ""))
         await self.send_checks(int(status.get("checked", "0")))
         await self.give_items(int(status.get("received", "0")))
         await self.check_goal(status)
         await self.death_link(status)
         await self.shop(status)
         await self.show_messages()
+
+    def tell_shuffle(self, shuffle: str) -> None:
+        """Planet shuffle, once per change: the seed's logic expects it on."""
+        if shuffle == self.shuffle_seen or shuffle in ("", "unknown"):
+            return
+        self.shuffle_seen = shuffle
+        if shuffle == "on":
+            logger.info("Planet shuffle is on: planets open with their Coordinates, Nefarious City is your hub.")
+        elif shuffle == "waiting":
+            logger.warning("Planet shuffle is on and starts with your next New Game: this save is past the opening "
+                           "parade, so it keeps the game's own story order. Start a New Game for this slot to play "
+                           "the planets in any order (your items come again, checks already sent stay sent).")
+        else:
+            logger.warning("Planet shuffle is OFF: the game's own story order is played, which this seed's logic "
+                           "doesn't expect. Press 0 in the game to turn it on; it starts with your next New Game.")
 
     async def playtest_requests(self, status: dict[str, str]) -> None:
         """/debug and /report, whatever state the game is in (a report is most useful when something is stuck)."""
