@@ -256,6 +256,43 @@ def test_client_reports_a_missing_bridge(world) -> None:
     assert "20_ap_bridge.lua is not loaded" in asyncio.run(run())
 
 
+def test_client_completes_ship_scan_after_empty_lua_results(world) -> None:
+    async def run():
+        from test_travel import SCENE
+
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        try:
+            await ctx.tick()
+            game.frame(5)
+            game.call("rando_mark_restored")
+            game.lua.execute(SCENE + """
+                RANDO.state.access.nefarious_city = true
+                rivet.script_nodes = function() return {} end
+            """)
+            game.frame(50)
+            assert game.h.activations == 0
+            requests = []
+
+            def request(command):
+                requests.append(command)
+                name = command.split()[1]
+                return {"ok": True, "result": {"nodes": [
+                    {"class": name, "component": 1 if name == "CheckPlanetaryTravelAction" else 3}
+                ]}}
+
+            ctx.bridge.request = request
+            await ctx.tick()
+            game.frame(100)
+            await ctx.tick()
+            assert requests == ["script.nodes CheckPlanetaryTravelAction 8", "script.nodes OnEnterVolumeAction 512"]
+            assert game.h.activations == 1 and not game.h.invalid and not ctx.sent_checks
+        finally:
+            await ctx.shutdown()
+
+    asyncio.run(run())
+
+
 def test_ship_request_bound_to_run_and_slot(world) -> None:
     async def run():
         from worlds.rac_rift_apart.client import RiftApartCommandProcessor

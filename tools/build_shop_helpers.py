@@ -9,18 +9,20 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SHOP = ROOT / "native" / "ap_shop.h"
+CHECKPOINT = ROOT / "native" / "ap_checkpoint.h"
 STOCK = {
     "epic": "ad629fa93044af11b309d066d6a769142c992533204cc15934bbdcd99fd2604f",
     "steam": "8055703e7dd7f48e16aa5a081d6795c15d515a52802bd0d70aafe88b54640744",
 }
 
 
-def extend(source: str) -> str:
+def extend(source: str, store: str) -> str:
+    epic = store == "epic"
     for anchor, extra in (
-        ('#include "rando_give_core.h"', '\n#include "ap_shop.h"'),
-        ("rg_resolve(&g_state);", "\n\tap_shop_init(&g_state);"),
+        ('#include "rando_give_core.h"', '\n#include "ap_shop.h"' + ('\n#include "ap_checkpoint.h"' if epic else '')),
+        ("rg_resolve(&g_state);", "\n\tap_shop_init(&g_state);" + ("\n\tap_checkpoint_init(&g_state);" if epic else "")),
         ("rg_pump(&g_state, guarded_give, guarded_mission, guarded_vanity, guarded_lookup, guarded_level);",
-         "\n\t\tap_shop_pump(&g_state);"),
+         "\n\t\tap_shop_pump(&g_state);" + ("\n\t\tap_checkpoint_pump(&g_state);" if epic else "")),
     ):
         if source.count(anchor) != 1:
             raise ValueError(f"Expected the v0.75 platform layer, missing unique {anchor}")
@@ -40,13 +42,14 @@ def build(src: Path, llvm: Path, out: Path) -> None:
         wd = Path(tmp)
         (wd / "out").mkdir()
         shutil.copy2(SHOP, wd)
+        shutil.copy2(CHECKPOINT, wd)
         for lib in ("kernel32", "ntdll"):
             subprocess.run([tool("llvm-dlltool"), "-m", "i386:x86-64", "-d", src / f"{lib}.def",
                             "-l", f"out/{lib}.lib"], cwd=wd, check=True)
         for store in STOCK:
             shutil.copy2((src if store == "steam" else ROOT / "epic") / "rando_give_core.h", wd)
             for vanilla in (True, False):
-                (wd / "rando_give.c").write_text(stock_c if vanilla else extend(stock_c), encoding="utf-8")
+                (wd / "rando_give.c").write_text(stock_c if vanilla else extend(stock_c, store), encoding="utf-8")
                 subprocess.run([tool("clang"), "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                                 "-fno-stack-protector", "-fms-extensions", "-fno-builtin", "-funwind-tables",
                                 "-fasynchronous-unwind-tables", "-Wall", "-Wextra", "-Werror",

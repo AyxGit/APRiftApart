@@ -11,11 +11,25 @@ helper with the Epic addresses:
 
 | File | What it is |
 |---|---|
-| `rando_give.dll` | RatchetRA v0.75's helper (v7) with the APRiftApart shop extension, built for Epic. |
+| `rando_give.dll` | RatchetRA v0.75's helper (v7) with the shop and checkpoint extensions for Epic. |
 | `rando_give_core.h` | RatchetRA's `SOURCE/DLL/rando_give_core.h` with the Epic addresses and expected bytes. Nothing else differs. |
 
 Everything else is the same on Epic: rivet_hook finds its own addresses by pattern (all 68 of its patterns are in
 the Epic exe), and RatchetRA's scripts and APRiftApart's bridge use no fixed addresses.
+
+## Checkpoint restart
+
+On Epic 3.630.1.0 both menu paths call the native checkpoint routine before emitting
+`UIOptionsRestartCheckpointEvent`. A trace of Yes on the Sargasso opening recorded the
+current save manager, the last checkpoint hash and zero as the final argument. Replaying
+the event alone did nothing, even while the confirmation dialog was open.
+
+[`ap_checkpoint.h`](../native/ap_checkpoint.h) checks the two menu paths and the functions
+it calls at startup. It uses the existing helper's game thread and the unused mailbox
+space from `0x15C` through `0x173`. The expected checkpoint is only a comparison.
+The helper reads the destination from the game, checks that reloading is available,
+and consumes each request once. A mismatch leaves the current session alone. There is
+no automatic restart on Steam or older helpers.
 
 ## Install
 
@@ -71,7 +85,8 @@ Get-FileHash -Path dist\helpers\*\rando_give.dll
 ```
 
 The script first reproduces both stock DLLs byte for byte. It then builds the AP versions with
-`native/ap_shop.h` in a temporary copy of the platform layer. The extension checks the removal handler on startup
+`native/ap_shop.h` and, on Epic only, `native/ap_checkpoint.h` in a temporary copy of the platform layer.
+The shop extension checks the removal handler on startup
 and limits shop removals to the 16 vendor items and Burst Pistol. The separate APR1 request for a confirmed
 local repair also allows five gadgets, Bouncer, Pixelizer and RYNO 8. Both use the same checked handler.
 The package builder checks the following SHA-256 digests
@@ -79,7 +94,7 @@ of the shipped copies in `epic/` and `steam/`.
 
 | Store | AP shop helper SHA-256 |
 |---|---|
-| Epic | `de8993f285755cc3ea5484da387b34d59e843e930dc8f2ee684dd2f35ae19499` |
+| Epic | `79bc74b63e8181d65f67ae1e38ea4e4147871df882923571a5e262bffe76f3dc` |
 | Steam | `a54e906ad37592e4309a4ce14899fae58df445010b4413b5f7e1dee2b570df83` |
 
 ## If the game is updated
@@ -152,5 +167,5 @@ on `0x671e500` in the Epic exe, the `PLAYERS_GLOBAL` address the checker worked 
 
 ## License
 
-These builds use RatchetRA's helper (MIT License, copyright 2026 MegaRay) with APRiftApart's shop extension
-and Epic address changes. See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+These builds use RatchetRA's helper (MIT License, copyright 2026 MegaRay) with APRiftApart's shop extension,
+Epic checkpoint support and Epic address changes. See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

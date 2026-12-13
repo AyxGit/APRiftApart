@@ -251,14 +251,35 @@ reference with the observed result so that a correct landing is never treated as
 On the Epic debug slot an interrupted Sargasso opening landed at the factory pad near
 `(150, 9.4, -330)` with `OBJ_SARG_01_START_POSTCINE` active. The corresponding playable
 checkpoint is `CHK_SARG_01_LEGACY_START_POSTCINE` near `(443, 4.7, 296)`. The game can report
-that checkpoint as loaded and still leave Rivet on the pad. A direct warp also left enemies
-passive in one test. A respawn restored combat, and the player reported that Restart from Last
-Checkpoint restored both the location and normal play on another attempt.
+that checkpoint as loaded and still leave Rivet on the pad. Combat worked on one direct warp
+and enemies ignored Rivet on another. Restarting from the pause menu before the warp reloaded
+the factory pad. Restarting after reaching the opening reloaded the opening.
+
+An Epic trace of pressing Yes showed a native reload request followed by the UI event.
+Sending the UI event alone failed both during play and with the dialog open. The helper's
+direct call at the opening produced a new hero, `CheckpointLoadedEvent` with hash 3018096480
+and `SaveDataAppliedEvent`. The test retained one check, five receipts and zero deaths.
+On the first flight a warp 0.87 seconds after touchdown followed by a restart while still on
+the pad replayed the descent. The revised build waits 2.1 seconds and checks physical placement
+again before requesting the restart.
+
+The next Epic flight used the native flight command from the cockpit. That command skipped
+the menu callback, so the test supplied its destination to the hub during the tunnel.
+From arrival onward recovery ran automatically. The warp fired 2.11 seconds after touchdown.
+The bridge saw Rivet clear the pad, then the helper reloaded the opening once. Rivet reached
+`(443.1, 4.7, 295.8)`. A bot started a melee attack and hit, followed by the low health HUD.
+The local test retained one check, five receipts and zero deaths.
+
+Also verified on Epic after a full restart, the game briefly loaded the city before Sargasso.
+The bridge restored the interrupted visit after confirming its active mission and hero.
+At the city pad, an in-game scene scan returned no boarding volumes while the client could
+list 211. The client supplied the missing candidates and the bridge verified the ship group
+and activated the ship. Repeat with an ordinary controller flight and a slow load.
 
 1. During the opening, use `/ship`, then fly back with coordinates. Wait at the pad until
    the descent finishes. Check the actual hero position after the checkpoint event.
-2. If the game records the story checkpoint but leaves Rivet at the pad, expect a single
-   `UIOptionsRestartCheckpointEvent`. Verify the load, controls and enemy behaviour. Save
+2. On Epic, expect one native restart only after Rivet leaves the pad for the verified opening.
+   Verify the checkpoint, hero position, controls and enemy behaviour. Save
    `/stuck` before any manual intervention. Check that deaths, receipts and AP checks stay unchanged.
 3. Repeat after advancing the objective, after the first visit check and on a later visit.
    None should restart. Also test moving away and choosing another destination.

@@ -91,8 +91,12 @@ cover only the result stated. An open box can mean a live retest is still needed
   all six side activities and the finale. Investigate any mismatch that persists across scans.
 - [x] Confirm a physical USB DualSense opens the cockpit with L1 + R1 + L2 + R2 + Create.
 - [x] Capture a live Sargasso incident with `tools/stuck.py`. Read the same reference back.
-- [ ] Verify the automatic [checkpoint restart](PLAYTEST.md#resuming-a-first-visit) on Epic with
-  normal enemy behaviour and unchanged DeathLink counts. Confirm normal post-unlock landings.
+- [x] Restore the active Sargasso visit after loading through the city. Verify the client can
+  recover the ship when the in-game scan returns no boarding triggers.
+- [x] Verify the automatic [checkpoint restart](PLAYTEST.md#resuming-a-first-visit) on Epic.
+  The timed flight reached the opening with a melee attack, a hit and no additional deaths.
+- [ ] Repeat the full route with the controller on the updated client. Verify normal
+  post-unlock landings and the manual fallback on Steam.
 - [ ] Identify missing bosses and story objectives from `/report` and map them to their visits. See
   [objective tracking](TODO.md#boss-fights-and-story-objectives-about-8-or-dozens).
 - [x] Identify the Glitch message. At 23:50:01 the server awarded Glitch from Corson V's second story mission.

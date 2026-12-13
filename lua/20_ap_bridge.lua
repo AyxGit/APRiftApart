@@ -1609,7 +1609,51 @@ do
     return found
   end
 
-  local trip, incident
+  local trip, incident, combat_hint
+  local PAD_SETTLE_SECONDS = 2.1
+  -- The menu event only reports the choice. The Epic helper runs the
+  -- checked native reload on the game thread, with the game's own last ID.
+  local CP = {magic=0x15c, req=0x160, done=0x164, result=0x168, expected=0x16c, current=0x170}
+  local function restart_opening(s, h, cp, hero)
+    local addr = A.shop_channel()
+    local read = RANDO_REAL and RANDO_REAL.u32_at
+    if not addr or not read or read(addr + CP.magic) ~= 0x31504341 then return false end
+    local hash = cp.hash
+    if not hash or hash == 0 or RANDO_TRAVEL.hash_names[hash] ~= cp.name
+        or read(addr + CP.current) ~= hash or A.purchases[1] or H.ladder then return false end
+    local seq = read(addr + CP.req)
+    if not seq or read(addr + CP.done) ~= seq then return false end
+    local req, run, visit, deaths = (seq + 1) & 0xffffffff, s.run, h.current, A.dl.deaths
+    local ok = pcall(function()
+      shop_write(addr + CP.expected, hash, 4)
+      shop_write(addr + CP.req, req, 4)
+    end)
+    if not ok then return false end
+    A.trace("travel", "requested native restart", cp.name, req)
+    H.after(H.SETTLE, function()
+      if A.shop_channel() ~= addr or read(addr + CP.req) ~= req then return end
+      if read(addr + CP.done) ~= req then
+        -- Cancel a stalled request rather than letting it run on some later load.
+        pcall(shop_write, addr + CP.expected, 0, 4)
+        A.trace("travel", "restart timed out", req)
+        return
+      end
+      local result = read(addr + CP.result)
+      if s ~= R.state or s.run ~= run or h ~= H.state() or h.current ~= visit or h.done[visit]
+          or not A.ready() or R.loading or not rivet.scene_ready() or A.dl.deaths ~= deaths
+          or s.current_planet ~= cp.planet or H.menu or H.expect or request
+          or read(addr + CP.current) ~= hash then return end
+      local now = rivet.hero()
+      if result == 1 and now and now ~= 0 and now ~= hero then
+        A.trace("travel", "restart changed hero", cp.name, req)
+      else
+        A.trace("travel", "restart unconfirmed", cp.name, result)
+        item_notice("If stuck, use Restart from Last Checkpoint.")
+      end
+    end, "AP check native restart")
+    return true
+  end
+
   local function resume_landing(m, s)
     local pid, pad = m.planet, pads[m.dest]
     if not pad or not s.access[pid] then return end
@@ -1620,7 +1664,7 @@ do
     local obj = h.obj[mission]
     local target = obj and obj.s == 1 and resume_point(d, obj.o)
     if not target or target == m.dest then return end
-    local objective, grounded, staged = obj.o, false, nil
+    local objective, grounded, staged, placed = obj.o, nil, nil, nil
     trip = m
     A.trace("travel", d.id, m.dest, "expects", target)
     local function check_pad()
@@ -1633,72 +1677,152 @@ do
           or (s.ap_objectives or {})[mission .. "/" .. objective] then return end
       local cp = RANDO_TRAVEL.last_checkpoint
       if R.loading or H.launch or H.hero_job or not rivet.scene_ready()
-          or not cp or cp.planet ~= pid or not cp.name or cp.name:find("^CHK_TRANSITION_TO_")
-          or (cp.frame and RANDO_TRAVEL.frame - cp.frame < H.SETTLE) then
+          or not cp or cp.planet ~= pid or not cp.name or cp.name:find("^CHK_TRANSITION_TO_") then
+        if grounded and not staged then return end
         H.after(15, check_pad, "AP wait for landing")
         return
       end
-      if staged then
-        -- Restart uses the game's LAST checkpoint. Refuse the original ship
-        -- pad, a stale checkpoint, a non-load trigger, or any other location.
-        if cp == staged or cp.name ~= target or cp.loaded ~= true then return end
-      elseif cp.name ~= m.dest then return end
       local hero = rivet.hero()
       if not hero or hero == 0 then return end
       local x,y,z = rivet.position(hero)
       if not x then return end
-      -- Loaded can mean still descending. Wait for the actual pad, then
-      -- allow the landing script to release the hero before warping once.
-      if not grounded and y > pad[2] + 0.7 then
-        H.after(10, check_pad, "AP wait for touchdown")
-        return
-      end
-      if math.abs(y-pad[2]) > 0.7 or (x-pad[1])^2 + (z-pad[3])^2 > 2^2 then return end
-      if not grounded then
-        grounded = true
-        H.after(90, check_pad, "AP settle on pad")
-        return
-      end
-      if RANDO_CAMPAIGN_RT.mission_state(mission) ~= 2 then return end
+      local on_pad = math.abs(y-pad[2]) <= 0.7 and (x-pad[1])^2 + (z-pad[3])^2 <= 4
       if staged then
-        -- The game can mark the opening loaded while the hero remains on
-        -- the ship pad. Use the pause menu event once. Never emulate death.
+        -- Wait for the opening to replace the pad. Never replay a menu
+        -- notification or restart while the saved checkpoint is the pad.
+        if not placed and rivet.time() - staged.at < 8
+            and (cp == staged.pad or (cp.name == target and cp.loaded and on_pad)) then
+          H.after(5, check_pad, "AP wait for opening")
+          return
+        end
+        if cp == staged.pad or cp.name ~= target or cp.loaded ~= true then
+          A.trace("travel", "opening unconfirmed", target, cp.name)
+          return
+        end
+        -- Epic can update the checkpoint ID while the landing sequence still
+        -- owns the hero. Reloading there replays the ship descent. Only arm
+        -- after a clear change in location, never a step away from the pad.
+        if on_pad then
+          trip = nil
+          A.trace("travel", "opening loaded", target, "still on pad")
+          item_notice("Still at the pad? Use Restart from Last Checkpoint.")
+          return
+        end
+        if (x-pad[1])^2 + (z-pad[3])^2 < 10^2 then return end
+        if not placed then
+          placed = {cp=cp, hero=hero, x=x, z=z, loads=R.loads_seen}
+          H.after(15, check_pad, "AP settle at opening")
+          return
+        end
         trip = nil
-        local ok, result = pcall(rivet.queue_event, "UIOptionsRestartCheckpointEvent", {})
-        A.trace("travel", "restart checkpoint", target, ok, result)
-        if not ok or not result then
-          item_notice("Use Restart from Last Checkpoint to resume the mission.")
-        else
-          -- A queued menu event is not proof of a reload. Report failure
-          -- without retrying if the original hero is still stuck on the pad.
-          H.after(H.SETTLE * 2, function()
-            if R.state ~= s or run ~= s.run or not A.ready() or R.loading or not rivet.scene_ready()
-                or H.menu or H.expect or H.launch or request or h.current ~= d.id
-                or s.current_planet ~= pid or RANDO_TRAVEL.last_checkpoint ~= cp
-                or rivet.hero() ~= hero or h.done[d.id] or h.obj[mission] ~= current then return end
-            local a,b,c = rivet.position(hero)
-            if a and (a-pad[1])^2+(b-pad[2])^2+(c-pad[3])^2 <= 4 then
-              A.trace("travel", "restart unconfirmed", target)
-              item_notice("Still at the pad? Use Restart from Last Checkpoint.")
-            end
-          end, "AP verify restart")
+        if cp ~= placed.cp or hero ~= placed.hero or R.loads_seen ~= placed.loads
+            or (x-placed.x)^2 + (z-placed.z)^2 > 1 or A.dl.deaths ~= staged.deaths
+            or RANDO_CAMPAIGN_RT.mission_state(mission) ~= 2 then return end
+        A.trace("travel", "opening loaded", target, "off pad")
+        if restart_opening(s, h, cp, hero) then return end
+        if not combat_hint then
+          combat_hint = true
+          item_notice("If enemies ignore you, use Restart from Last Checkpoint.")
         end
         return
       end
-      staged = cp
-      A.trace("travel", "resume", mission, target)
+      if cp.name ~= m.dest or cp.loaded ~= true or (m.at and cp.frame and cp.frame < start) then return end
+      -- The checkpoint loads while the ship is still in the air. Measure
+      -- stable touchdown in seconds so lower frame rates don't add seconds.
+      if not grounded and y > pad[2] + 0.7 then
+        H.after(5, check_pad, "AP wait for touchdown")
+        return
+      end
+      if not on_pad then return end
+      if not grounded then
+        grounded = {time=rivet.time(), cp=cp, hero=hero, loads=R.loads_seen, x=x, z=z}
+      elseif grounded.loads ~= R.loads_seen or grounded.cp ~= cp or grounded.hero ~= hero
+          or (x-grounded.x)^2+(z-grounded.z)^2 > 0.25^2 then
+        return
+      end
+      local elapsed = rivet.time() - grounded.time
+      if elapsed < PAD_SETTLE_SECONDS then
+        H.after(3, check_pad, "AP settle on pad")
+        return
+      end
+      if RANDO_CAMPAIGN_RT.mission_state(mission) ~= 2 then return end
+      staged = {pad=cp, at=rivet.time(), deaths=A.dl.deaths}
+      A.trace("travel", "resume", mission, target, string.format("%.2fs after touchdown", elapsed))
       if H.go(pid, target, d, false, "AP resume " .. objective) then
-        H.after(H.SETTLE * 2, check_pad, "AP verify resume")
+        H.after(5, check_pad, "AP verify resume")
       end
     end
-    H.after(H.SETTLE * 2, check_pad, "AP resume opening")
+    -- Menu flights first let the hub launch the visit. A /stuck repair is
+    -- already in normal gameplay and can start sampling immediately.
+    H.after(m.at and H.SETTLE + 1 or 1, check_pad, "AP resume opening")
     return target
   end
 
   if H and H.on_arrival and H.on_arrival ~= H.ap_arrival then
+    -- On a profile load Epic can briefly enter NefCity, apply the save, then
+    -- report the real planet. The hub treats that second hop as a story rift.
+    -- Only arm on a title-screen restore. Epic already uses all 64 event
+    -- callbacks, so don't add another SaveDataAppliedEvent subscription.
+    local saved
+    local after_restore = H.after_restore
+    function H.after_restore(...)
+      saved = nil
+      local result = after_restore(...)
+      local s, h = R.state, RANDO_SEED and RANDO_SEED.ap and H.state()
+      local d = h and h.started and h.ap_city_away and h.phase == "away" and H.running()
+      local city = d and h.obj.MIS_NEFCITY_01
+      if d and d.kind == "planet" and s.current_planet == d.planet and not h.done.nefcity_1
+          and city and city.s == 1 and city.o and not city.o:find("_SHIFT") and not city.o:find("_CINE") then
+        local hero = rivet.scene_ready() and rivet.hero()
+        if not hero or hero == 0 then
+          saved = {state=s, run=s.run, hub=h, dest=d, city_objective=city.o}
+        end
+      end
+      return result
+    end
+
+    local function restore_visit(pid, from)
+      local p = saved
+      saved = nil
+      if not p or p.arrived or p.state ~= R.state or p.run ~= R.state.run or p.hub ~= H.state()
+          or H.menu or H.expect or H.launch or request or not H.enabled() then return end
+      local h, d, s = p.hub, p.dest, p.state
+      if not p.city and pid == CITY and from == d.planet and h.current == d.id then
+        p.city, saved = H.frame, p
+        return
+      end
+      if not p.city or from ~= CITY or pid ~= d.planet or H.frame - p.city > 3600 then return end
+      p.arrived, saved = true, p
+      local mission = d.missions[1]
+      local function matches()
+        local obj, city = h.obj[mission], h.obj.MIS_NEFCITY_01
+        if saved ~= p or s ~= R.state or s.run ~= p.run or h ~= H.state() or not A.ready()
+            or not H.enabled() or R.loading or not rivet.scene_ready() or H.frame - p.city > 3600
+            or H.menu or H.expect or H.return_at or H.ladder or H.launch or H.hero_job or request
+            or h.current ~= "nefcity_1" or h.phase ~= "hub" or h.done.nefcity_1 or h.done[d.id]
+            or not city or city.o ~= p.city_objective or city.s ~= 1
+            or s.current_planet ~= pid or not s.access[pid] or H.playable_on(pid) ~= d
+            or not obj or obj.s ~= 1 or H.waiting_goto(mission) then return false end
+        local hero = rivet.hero()
+        return hero and hero ~= 0 and (rivet.name(hero) or ""):lower() == d.hero
+      end
+      H.after(H.SETTLE, function()
+        local D = RANDO_CAMPAIGN_RT
+        if not (matches() and D and D.native_ok("query")) then return end
+        D.mission_call("query", mission, function(r)
+          if r.code ~= 11 or r.after ~= 2 or not matches() then return end
+          saved = nil
+          h.current, h.phase, h.ap_city_away = d.id, "away", true
+          R.mark_changed()
+          A.trace("travel", "restored visit after profile load", d.id)
+        end)
+      end, "AP verify restored visit")
+    end
+
     local arrival = H.on_arrival
     function H.on_arrival(pid, from)
       trip, incident = nil, nil
+      if saved then restore_visit(pid, from) end
       local m, s = H.menu, R.state
       local incoming = m and m.planet == pid and from ~= pid and A.ready() and H.enabled() and not H.expect
       local result = arrival(pid, from)
@@ -1891,13 +2015,45 @@ do
     local menu = follow(board, "UIViewRTTLoadAction")
     if actor(menu, "gbl_gp_PlanetMenuRTT_01") == pad.menu then return board.component end
   end
+  -- Large scenes can exhaust the frame budget before Lua finds any nodes.
+  -- Ask the client for candidates via the pipe. Every group, trigger and
+  -- connection still has to pass the live checks above before it can fire.
+  local function need_scan(t)
+    if not t.scan and A.frames >= (t.ask_after or 0) then t.scan = A.frames end
+  end
+  function A.ship_scan()
+    return seen and seen.scan and not seen.activated and seen.scan or ""
+  end
+  function ap_ship_nodes(seed, run, ticket, checks, volumes)
+    local t = seen
+    if not t or t.mode ~= "ship" or t.activated or not t.scan or t.scan ~= ticket
+        or not A.ready() or seed ~= RANDO_SEED.seed or t.state ~= R.state or R.state.run ~= run
+        or t.load ~= R.loads_seen or visit() ~= "ship" or t.hero ~= rivet.hero() then return "stale" end
+    t.scan, t.ask_after = nil, A.frames + 90
+    local function entries(list, limit)
+      if type(list) ~= "table" or #list < 1 or #list > limit then return end
+      local result = {}
+      for i, id in ipairs(list) do
+        if math.type(id) ~= "integer" or id <= 0 then return end
+        result[i] = {component=id}
+      end
+      return result
+    end
+    local groups, triggers = entries(checks, 8), entries(volumes, 512)
+    if not groups or not triggers then return "incomplete" end
+    t.groups, t.entries, t.index, t.pad, t.next_scan = groups, triggers, nil, nil, 0
+    A.trace("ship", "client scan", #groups, #triggers)
+    return "ok"
+  end
   local function find_pad(t)
     if not t.pad then
-      for _, entry in ipairs(rivet.script_nodes("CheckPlanetaryTravelAction", 8)) do
+      local groups = t.groups or rivet.script_nodes("CheckPlanetaryTravelAction", 8)
+      t.groups = nil
+      for _, entry in ipairs(groups) do
         local pad = ship_group(entry.component)
         if pad then t.pad = pad; break end
       end
-      if not t.pad then return end
+      if not t.pad then need_scan(t); t.next_scan = A.frames + 10; return end
     end
     if not request and (R.state.ap_objectives or {})["MIS_INTRO/OBJ_INTRO_PASSIVE_SHIFT"] then return true end
     -- OnEnterVolumeAction has hundreds of instances. Read a small slice per frame.
@@ -1909,7 +2065,13 @@ do
       if boarding(id, t.pad) then t.enter = id; t.entries = nil; return true end
     end
     t.index = first + 10
-    if t.index > #entries then t.index, t.entries = nil, nil; t.next_scan = A.frames + 90 end
+    if t.index > #entries then
+      -- The city can replace the trigger while the pad streams in. A new
+      -- scan must reacquire the group as well as its boarding volumes.
+      t.index, t.entries, t.pad = nil, nil, nil
+      need_scan(t)
+      t.next_scan = A.frames + (request and 10 or 90)
+    end
   end
 
   -- On Epic the native menu lists Sargasso at Available. Let the hub start it on
@@ -2333,6 +2495,7 @@ function ap_status()
     "shop=" .. tostring(S and count(S.ap_shop) or 0),
     "shop_owned=" .. tostring(A.owned_sent),
     "shop_helper=" .. (A.shop_channel() and "ready" or "missing"),
+    "ship_scan=" .. tostring(A.ship_scan()),
     "repairs=1",
     "independent_checks=" .. (independent() and "on" or "off"),
     "repair=" .. (A.repair_result or ""),

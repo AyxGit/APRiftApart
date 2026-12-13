@@ -54,6 +54,8 @@ Release the buttons before repeating. The native USB shortcut works without an X
 This loads the city ship checkpoint and requests the game's own cockpit. The game can autosave.
 Use it during normal gameplay outside menus, cinematics, transitions and the finale. It does not
 finish your current visit or grant coordinates. If the ship prompt appears, jump to board.
+If the city loads slowly and the mod cannot find the ship, the updated client supplies
+the missing scene information automatically. Install the matching client and Lua script together.
 On the first visit to Zurkie's, approach the weapons-check door from inside after the meeting to
 leave before winning a challenge. See the [early ship test](PLAYTEST.md#early-ship-test-on-epic)
 and [character order, companions and mid-mission switches](PLAYTEST.md#character-by-story-visit).
@@ -70,10 +72,12 @@ while the city loads. The bridge retries a failed landing once.
 Stand still at the landing point. On a first visit the bridge compares the active objective with
 the game's checkpoint catalog and the visit's opening sequence. It requires one matching playable
 checkpoint, an unfinished opening and a confirmed ship landing. Moving off the pad cancels recovery.
-Normal revisits, later objectives and story rifts keep the game's destination. If the game confirms
-the opening checkpoint but leaves you on the ship pad, the bridge requests **Restart from Last
-Checkpoint** once. This can discard progress since that checkpoint. If the request has no effect,
-use the same command in the pause menu. The automatic request still needs a live Epic test.
+Normal ship arrivals, revisits, later objectives and story rifts keep the game's destination.
+After a verified mismatch the bridge waits for about 2.1 seconds on the pad and loads the story
+opening. Once the hero is clear of the pad, the Epic 3.630.1.0 helper can restart once to restore
+normal combat. This can discard progress since the checkpoint. If enemies ignore you or you
+remain at the pad after the opening is saved, use **Restart from Last Checkpoint** in the pause
+menu. Steam still needs this manual step. Restarting before the opening is saved can reload the pad.
 See the [arrival audit](PLAYTEST.md#arrival-audit-across-all-14-visits) for the 14 visit comparisons
 and the routes still awaiting live tests.
 
@@ -197,7 +201,7 @@ the Steam and Epic DLLs.
 | `worlds/rac_rift_apart/repairs.py` | Receipt audit, local repair previews and backups |
 | `tools/build_data.py` | Regenerates `data.py` from a RatchetRA checkout; IDs stay fixed in `tools/ids.json` |
 | `tools/build_apworld.py` | Packs the world into `rac_rift_apart.apworld` |
-| `native/ap_shop.h`, `tools/build_shop_helpers.py` | Shop and repair support for RatchetRA v0.75 and reproducible helper builds |
+| `native/ap_shop.h`, `native/ap_checkpoint.h`, `tools/build_shop_helpers.py` | Shop and repair support, the Epic checkpoint restart and reproducible helper builds |
 | `tools/rg_port.py` | Checks whether RatchetRA's helper fits a `RiftApart.exe`, finds where its code moved, writes a new header |
 | `tools/helper_check.py` | Runs the helper's own exe checks on a `RiftApart.exe` without starting the game (needs LLVM) |
 | `tests/` | Runs RatchetRA's Lua scripts with the bridge in an embedded Lua 5.4 and drives them with the client; tests `rg_port.py` and `epic/` |

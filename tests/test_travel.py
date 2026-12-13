@@ -4,7 +4,7 @@ import ctypes
 
 import pytest
 
-from test_lua_bridge import Game, RATCHETRA, SEED, checks, receive, started, status
+from test_lua_bridge import Game, OPTIONS, RATCHETRA, SEED, checks, receive, started, status
 
 pytestmark = pytest.mark.skipif(RATCHETRA is None, reason="set RATCHETRA_DIR")
 
@@ -104,6 +104,32 @@ def test_jump_uses_only_the_native_cockpit_and_rearms():
         g.frame(5)
     assert g.h.activations == g.h.primes == 1
     assert not g.h.invalid and not checks(g)
+
+
+def test_ship_scan_reacquires_trigger_when_city_replaces_pad():
+    g = setup_ship()
+    g.lua.execute("HARNESS.nodes[3].vars={}")
+    assert "cockpit" in request(g)
+    g.frame(125)
+    assert not g.h.activations
+    g.lua.execute("HARNESS.scene(5000)")
+    g.frame(230)
+    assert g.h.activations == g.h.boards == 1 and not g.h.invalid
+
+
+def test_ship_scan_rejects_stale_replies_and_wrong_connections():
+    g = setup_ship()
+    g.lua.execute("rivet.script_nodes=function() return {} end")
+    g.frame(45)
+    ticket = int(status(g)["ship_scan"])
+    run = int(status(g)["run"])
+    assert g.call("ap_ship_nodes", SEED, run + 1, ticket, [1], [3]) == "stale"
+    assert g.call("ap_ship_nodes", SEED, run, ticket + 1, [1], [3]) == "stale"
+    g.lua.execute("HARNESS.nodes[4].vars[1].value='BAD_GATE'")
+    assert g.call("ap_ship_nodes", SEED, run, ticket, [1], [3]) == "ok"
+    assert g.call("ap_ship_nodes", SEED, run, ticket, [1], [3]) == "stale"
+    g.frame(65)
+    assert not g.h.activations and not g.h.boards
 
 
 def test_missing_coordinates_do_not_prime_and_normal_parade_keeps_native_jump():
@@ -293,7 +319,8 @@ def interrupted_opening(flight=True):
                InterplanetaryCheckpointName="CHK_TRANSITION_TO_SARG")
     g.lua.execute("""
         RANDO.state.current_planet='sargasso'
-        RANDO_TRAVEL.last_checkpoint={name='CHK_SARG_GELFACTORY_LANDINGPAD',planet='sargasso',frame=RANDO_TRAVEL.frame}
+        RANDO_TRAVEL.last_checkpoint={name='CHK_SARG_GELFACTORY_LANDINGPAD',planet='sargasso',
+                                      frame=RANDO_TRAVEL.frame,loaded=true}
         if RANDO_HUB.menu then RANDO_HUB.on_arrival('sargasso','nefarious_city')
         else RANDO_HUB.state().current='sargasso_1'; RANDO_HUB.state().phase='away' end
     """)
@@ -307,33 +334,111 @@ def test_interrupted_opening_waits_for_touchdown_and_verifies_position(ignored):
     g.frame(550)
     assert not g.h.warps
     g.h.hero_pos[2] = 9.425
-    g.frame(130)
+    g.frame(145)
     assert g.h.warps == 1 and g.h.target == "CHK_SARG_01_LEGACY_START_POSTCINE", g.logs[-10:]
     g.lua.execute("RANDO_TRAVEL.last_checkpoint={name=HARNESS.target,planet='sargasso',loaded=true}")
     if not ignored:
         g.lua.execute("HARNESS.hero_pos={443,4.69,296}")
     g.frame(1100)
     assert g.h.warps == 1
-    assert len(g.h.queued) == int(ignored)
-    if ignored:
-        assert g.h.queued[1].name == "UIOptionsRestartCheckpointEvent"
+    assert not g.h.queued[1]
+    notes = g.eval("table.concat(AP_BRIDGE.notes, ' ')")
+    assert ("Still at the pad?" if ignored else "If enemies ignore you") in notes
+    assert notes.count("Restart from Last Checkpoint") == 1
     assert not checks(g) and status(g)["deaths"] == "0"
+
+
+@pytest.mark.parametrize("fps", [30, 60, 120])
+def test_touchdown_delay_uses_real_time(fps):
+    g = interrupted_opening()
+    g.lua.execute(f"rivet.time = function() return HARNESS.frame_no / {fps} end")
+    g.h.hero_pos[2] = 32
+    g.frame(530)
+    assert not g.h.warps
+    g.h.hero_pos[2] = 9.425
+    g.frame(int(fps * 2.1))
+    assert not g.h.warps
+    g.frame(9)
+    assert g.h.warps == 1
+    assert "after touchdown" in g.eval("table.concat(AP_BRIDGE.notes, ' ')")
+
+
+@pytest.mark.parametrize("change", [
+    "", "delayed", "HARNESS.mail[0x170]=1368004068", "HARNESS.mail[0x15c]=0", "HARNESS.mail[0x160]=7",
+    "HARNESS.hero_pos={150,9.4,-329.7}", "HARNESS.hero_pos={153,9.4,-329.7}",
+    "RANDO_TRAVEL.hash_names[3018096480]=nil", "RANDO_TRAVEL.last_checkpoint.loaded=false",
+    "HARNESS.hero_pos[1]=449", "AP_BRIDGE.dl.deaths=1", "RANDO.loads_seen=RANDO.loads_seen+1",
+    "RANDO_CAMPAIGN_RT.known.MIS_SARG_01_FIRST_VISIT.state=4",
+])
+def test_native_restart_is_once_and_only_for_the_confirmed_opening(change):
+    g = interrupted_opening()
+    g.frame(325)
+    assert g.h.warps == 1
+    g.lua.execute("""
+        local F, T = HARNESS, RANDO_TRAVEL
+        F.mail = {[0x15c]=0x31504341, [0x170]=3018096480}
+        F.requests = 0
+        AP_BRIDGE.shop_channel = function() return 0x120000 end
+        local read = RANDO_REAL.u32_at
+        RANDO_REAL.u32_at = function(a)
+            if a>=0x12015c and a<=0x120170 then return F.mail[a-0x120000] or 0 end
+            return read(a)
+        end
+        rivet.write = function(a, data)
+            local offset = tonumber(a,16)-0x120000
+            assert(offset == 0x16c or offset == 0x160)
+            local value, shift = 0,0
+            for byte in data:gmatch("%x%x") do
+                value = value | (tonumber(byte,16) << shift)
+                shift = shift + 8
+            end
+            F.mail[offset] = value
+            if offset == 0x160 then
+                assert(F.mail[0x16c] == 3018096480 and value == 1)
+                F.requests = F.requests + 1
+                F.mail[0x164], F.mail[0x168] = value, 1
+            end
+        end
+        F.hero_pos = {443,4.7,296}
+        T.hash_names[3018096480] = F.target
+        T.last_checkpoint = {name=F.target,planet='sargasso',hash=3018096480,loaded=true}
+    """)
+    if change == "delayed":
+        # The opening ID changed a full second before the hero left the ship.
+        g.lua.execute("HARNESS.hero_pos = {150,9.4,-329.7}")
+        g.frame(60)
+        assert g.h.requests == 0
+        g.lua.execute("HARNESS.hero_pos = {443,4.7,296}")
+        change = ""
+    g.frame(6)
+    assert g.h.requests == 0
+    g.lua.execute(change)
+    g.frame(30)
+    if not change:
+        g.lua.execute("rivet.hero=function() return 2 end")
+    g.frame(600)
+    assert g.h.requests == int(not change), g.logs[-12:]
+    if not change:
+        assert "restart changed hero" in g.eval("table.concat(AP_BRIDGE.notes, ' ')")
+        assert status(g)["deaths"] == "0"
+    assert not g.h.queued[1] and g.h.warps == 1 and not checks(g)
 
 
 @pytest.mark.parametrize("change", [
     "RANDO_TRAVEL.last_checkpoint.name='CHK_SARG_GELFACTORY_LANDINGPAD'",
-    "RANDO_TRAVEL.last_checkpoint.loaded=false", "HARNESS.hero_pos[1]=155",
+    "RANDO_TRAVEL.last_checkpoint.loaded=false", "RANDO_TRAVEL.last_checkpoint.planet='scarstu'",
     "RANDO_HUB.state().done.sargasso_1=1", "RANDO.state.collected['planet:sargasso']=true",
-    "RANDO_HUB.state().obj.MIS_SARG_01_FIRST_VISIT.s=2", "HARNESS.queue_refused='not supported'",
+    "RANDO_HUB.state().obj.MIS_SARG_01_FIRST_VISIT.s=2",
 ])
-def test_restart_requires_fresh_matching_checkpoint_and_same_failed_placement(change):
+def test_restart_advice_requires_fresh_matching_opening(change):
     g = interrupted_opening()
-    g.frame(490)
+    g.frame(325)
     assert g.h.warps == 1
     g.lua.execute("RANDO_TRAVEL.last_checkpoint={name=HARNESS.target,planet='sargasso',loaded=true}")
     g.lua.execute(change)
     g.frame(1500)
     assert g.h.warps == 1 and len(g.h.queued) == 0 and status(g)["deaths"] == "0"
+    assert "Restart from Last Checkpoint" not in g.eval("table.concat(AP_BRIDGE.notes, ' ')")
 
 
 @pytest.mark.parametrize("change", [
@@ -343,10 +448,13 @@ def test_restart_requires_fresh_matching_checkpoint_and_same_failed_placement(ch
     "RANDO.state.access.sargasso=nil", "HARNESS.hero_pos[1]=160",
     "RANDO_CAMPAIGN_RT.known.MIS_SARG_01_FIRST_VISIT.state=4",
     "RANDO_TRAVEL.last_checkpoint.name='CHK_SARG_01_LEGACY_START_POSTCINE'",
+    "HARNESS.hero_pos[1]=150.5", "RANDO_TRAVEL.last_checkpoint.loaded=false",
+    "RANDO_TRAVEL.last_checkpoint.frame=-1", "rivet.hero=function() return 0 end",
+    "RANDO.loads_seen=RANDO.loads_seen+1", "RANDO_HUB.menu={at=rivet.time()}",
 ])
 def test_no_correction_after_ship_unlock_or_change(change):
     g = interrupted_opening()
-    g.frame(390)
+    g.frame(205)
     g.lua.execute(change)
     g.frame(750)
     assert not g.h.warps
@@ -409,6 +517,87 @@ def test_warp_after_reload_without_another_checkpoint_event():
     g.lua.execute("HARNESS.hero_pos = {-99.183,24.097,-161.641}")
     g.frame(160)
     assert g.h.boards == 1 and not g.h.invalid
+
+
+def reload_away_visit(at_title=True):
+    """Epic loads the city first even when the companion saved an unfinished visit elsewhere."""
+    first = setup_ship()
+    receive(first, "access:sargasso")
+    first.lua.execute("""
+        local h = RANDO_HUB.state()
+        h.current, h.phase, h.ap_city_away = 'sargasso_1', 'away', true
+        h.obj.MIS_SARG_01_FIRST_VISIT = {o='OBJ_SARG_01_START_POSTCINE',s=1}
+        RANDO.state.current_planet = 'sargasso'
+    """)
+    saved = first.call("rando_export_chunk", 1)
+    g = Game(RATCHETRA)
+    g.call("ap_set_seed", SEED, OPTIONS)
+    assert g.run_until(lambda: status(g)["state"] == "restoring")
+    g.lua.execute(SCENE + """
+        RANDO.state.current_planet, RANDO_TRAVEL.last_checkpoint = nil, nil
+        H.prime_one = function() end
+        rivet.hero_play_as = function() error('already playing') end
+        local name = rivet.name
+        rivet.name = function(id) return id == 1 and F.hero_name or name(id) end
+        F.hero_name = 'Ratchet'
+        local D = RANDO_CAMPAIGN_RT
+        D.native_ok = function(kind) return kind == 'query' end
+        D.mission_call = function(kind, mission, cb)
+            if kind == 'query' and mission == 'MIS_SARG_01_FIRST_VISIT' then F.query = cb end
+        end
+    """)
+    if at_title:
+        g.lua.execute("rivet.hero = function() return 0 end")
+    assert g.eval(f"rando_import_state((function() {saved} end)())")
+    g.lua.execute("rivet.hero = function() return 1 end")
+    assert g.eval("RANDO_HUB.state().current") == "sargasso_1"
+    g.fire("PlanetChangedEvent", NewPlanetName="NefCity")
+    g.frame(5)
+    if at_title:
+        g.fire("SaveDataAppliedEvent")
+    g.frame(300)
+    assert g.eval("RANDO_HUB.state().current") == "nefcity_1"
+    g.h.hero_name = "Rivet"
+    g.h.hero_pos = g.lua.table_from([443, 4.7, 296])
+    g.fire("PlanetChangedEvent", OldPlanetName="NefCity", NewPlanetName="Sargasso")
+    g.frame(240)
+    return g
+
+
+def test_reload_restores_away_visit_before_accepting_ship_shortcut():
+    g = reload_away_visit()
+    assert "transition" in request(g)
+    assert g.h.query, g.logs[-12:]
+    g.lua.execute("HARNESS.query({code=11, after=2})")
+    assert g.eval("RANDO_HUB.running().id") == "sargasso_1"
+    assert g.eval("RANDO_HUB.state().phase") == "away"
+    assert g.eval("RANDO_HUB.state().ap_city_away")
+    assert not g.h.warps and not checks(g)
+    assert "cockpit" in request(g)
+
+
+@pytest.mark.parametrize("change", [
+    "HARNESS.hero_name='Ratchet'", "RANDO.state.access.sargasso=nil",
+    "RANDO_HUB.state().done.sargasso_1=1", "RANDO_HUB.state().obj.MIS_SARG_01_FIRST_VISIT.s=2",
+    "RANDO.state.run=RANDO.state.run+1", "HARNESS.after=4",
+    "RANDO_HUB.on_arrival('sargasso','sargasso')",
+    "RANDO_HUB.state().obj.MIS_NEFCITY_01.o='OBJ_NEFCITY_SHIFT'",
+])
+def test_reload_rejects_stale_or_wrong_mission_reply(change):
+    g = reload_away_visit()
+    assert g.h.query
+    g.lua.execute(change)
+    g.lua.execute("HARNESS.query({code=11,after=HARNESS.after or 2})")
+    assert g.eval("RANDO_HUB.state().current") == "nefcity_1"
+    assert "transition" in request(g)
+    assert not g.h.warps and not checks(g)
+
+
+def test_city_story_rift_after_restore_is_not_a_profile_load():
+    g = reload_away_visit(at_title=False)
+    assert not g.h.query
+    assert "transition" in request(g)
+    assert not g.h.warps and not checks(g)
 
 
 def test_ship_from_another_visit_after_city_completion():

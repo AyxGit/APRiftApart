@@ -401,6 +401,17 @@ class RiftApartContext(CommonContext):
     async def game_call(self, function: str, *args: Any) -> str:
         return await asyncio.to_thread(self.bridge.call, function, *args)
 
+    def supply_ship_nodes(self, seed: str, run: int, ticket: int) -> None:
+        """The pipe can finish a city scan that exceeded the in-frame Lua budget."""
+        def components(name: str, limit: int) -> list[int]:
+            response = self.bridge.request(f"script.nodes {name} {limit}")
+            nodes = response.get("result", {}).get("nodes", []) if response.get("ok") else []
+            return [n["component"] for n in nodes if n.get("class") == name and isinstance(n.get("component"), int)]
+
+        checks = components("CheckPlanetaryTravelAction", 8)
+        volumes = components("OnEnterVolumeAction", 512) if checks else []
+        self.bridge.call("ap_ship_nodes", seed, run, ticket, checks, volumes)
+
     @property
     def seed_text(self) -> str | None:
         # the server's seed name (RoomInfo): Archipelago 0.6.8 and later keep it in server_seed_name, and seed_name
@@ -437,6 +448,13 @@ class RiftApartContext(CommonContext):
                 self.options_sent = False
         await self.playtest_requests(status)
         await self.story.tick(self, status)
+        if (status.get("ship_scan") and not ship and status.get("state") == "ready"
+                and self.seed_text and status.get("seed") == self.seed_text):
+            try:
+                await asyncio.to_thread(self.supply_ship_nodes, self.seed_text,
+                                        int(status["run"]), int(status["ship_scan"]))
+            except (BridgeError, LuaError, ValueError) as error:
+                logger.debug("Could not finish the city ship scan: %s", error)
         if ship:
             seed, run = ship
             if (status.get("state") == "ready" and status.get("seed") == seed == self.seed_text

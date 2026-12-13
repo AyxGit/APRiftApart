@@ -22,7 +22,7 @@ DIST = ROOT / "dist"
 RELEASE = "v0.75"
 STEAM_HELPER_SHA256 = "8055703e7dd7f48e16aa5a081d6795c15d515a52802bd0d70aafe88b54640744"
 SHOP_HELPERS = {
-    "epic": "de8993f285755cc3ea5484da387b34d59e843e930dc8f2ee684dd2f35ae19499",
+    "epic": "79bc74b63e8181d65f67ae1e38ea4e4147871df882923571a5e262bffe76f3dc",
     "steam": "a54e906ad37592e4309a4ce14899fae58df445010b4413b5f7e1dee2b570df83",
 }
 LEFT_OUT = {"GAME_FOLDER/rando_companion/RandoCompanion.ps1", "GAME_FOLDER/rando_companion/Start-Companion.bat"}
