@@ -294,9 +294,12 @@ class RiftApartContext(CommonContext):
 
     @property
     def seed_text(self) -> str | None:
-        if self.slot is None or not self.seed_name:
+        # the server's seed name (RoomInfo): Archipelago 0.6.8 and later keep it in server_seed_name, and seed_name
+        # stays empty unless a patch file set it
+        seed = getattr(self, "server_seed_name", None) or self.seed_name
+        if self.slot is None or not seed:
             return None
-        return f"ap-{self.seed_name}-{self.slot}"
+        return f"ap-{seed}-{self.slot}"
 
     async def tick(self) -> None:
         try:

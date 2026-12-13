@@ -59,7 +59,7 @@ def make_context(world, game: Game):
     ctx = RiftApartContext(None, None)
     ctx.bridge = GameBridge(game)
     ctx.slot = 1
-    ctx.seed_name = "98765"
+    ctx.server_seed_name = "98765"       # as RoomInfo sets it; seed_name stays None (Archipelago 0.6.8 and later)
     ctx.slot_data = {"goal": "emperor_nefarious", "gold_bolts_required": 20, "armor_pods": True,
                      "collectibles": True, "omega_weapons": True, "arsenal_restored_weapons": False,
                      "ratchetra_kit": "10.0.39", "weapon_level_checks": 5, "hero_level_checks": 5,
