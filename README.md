@@ -28,8 +28,9 @@ pods, and can give weapons, gadgets, armor, Bolts, Raritanium and planet Coordin
 Archipelago server  <-- websocket -->  Rift Apart Client  <-- \\.\pipe\rivet_hook -->  rivet_hook + RatchetRA + 20_ap_bridge.lua
 ```
 
-RatchetRA keeps running its own systems (planet shuffle, Ms. Zurkon's shop, armor interception, save sync through
-its companion). The bridge forces the settings Archipelago needs and empties RatchetRA's starting inventory, so every
+RatchetRA keeps running its own systems (planet shuffle, Ms. Zurkon's shop, armor interception). The client does
+the job of RatchetRA's companion (saving and restoring its progress), and the bridge switches planet shuffle on. The
+bridge forces the settings Archipelago needs and empties RatchetRA's starting inventory, so every
 item you get, including your starting items, comes from the Archipelago server.
 
 ## What is randomized
@@ -67,8 +68,8 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
    On the Epic Games Store version, replace RatchetRA's `rando_give.dll` with [`epic/rando_give.dll`](epic/README.md).
 2. Copy `lua/20_ap_bridge.lua` into the game's `scripts` folder.
 3. Put `rac_rift_apart.apworld` in Archipelago's `custom_worlds` folder, generate with your YAML, and host.
-4. Start RatchetRA's companion, open **Ratchet & Clank: Rift Apart Client** from the Archipelago Launcher, connect,
-   then start the game and choose **New Game**.
+4. Open **Ratchet & Clank: Rift Apart Client** from the Archipelago Launcher, connect, then start the game and choose
+   **New Game**. RatchetRA's companion isn't needed: the client saves its progress.
 
 ## Requirements
 
@@ -102,8 +103,8 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
   holds a weapon's XP back through RatchetRA's weapon records: whether the level shown drops back at once is not
   known. rivet_hook cannot reach the game's own XP table
   (`WeaponConfig.LevelList` is an array of structs), so the cap cannot be set there.
-- Without RatchetRA's companion, progress is not saved between game sessions (`/unsaved` in the client starts
-  anyway).
+- The client saves RatchetRA's progress only while it runs and has found the game's folder (Windows). `/unsaved`
+  starts without saving.
 - One game version only, 3.630.1.0. RatchetRA's helper DLL is pinned to the exact exe: RatchetRA's DLL to the Steam
   one, `epic/rando_give.dll` to the Epic one. After a game update, `tools/rg_port.py` can find where the code moved.
 

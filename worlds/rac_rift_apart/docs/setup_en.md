@@ -59,18 +59,27 @@ The options are explained on the game page.
 
 Every session:
 
-1. Start RatchetRA's companion (`rando_companion\Start-Companion.bat`) and leave it open. It saves your progress.
-2. Open the Archipelago Launcher and choose **Ratchet & Clank: Rift Apart Client**. Connect to the room
+1. Open the Archipelago Launcher and choose **Ratchet & Clank: Rift Apart Client**. Connect to the room
    (`/connect address:port`) with your slot name.
-3. Start the game. For a new slot, choose **New Game**. RatchetRA prepares the seed once the client has connected;
+2. Start the game. For a new slot, choose **New Game**. RatchetRA prepares the seed once the client has connected;
    the client log says when the game is ready.
+
+The client saves RatchetRA's progress itself (from 0.4.1), to the same files RatchetRA's companion uses
+(`rando_companion\randomizer_saves` in the game folder), so you don't need `Start-Companion.bat` any more. If you'd
+rather keep using it, type `/companion off`; don't run both at once.
+
+Planet shuffle (RatchetRA's 0 key) is switched on for you: after the opening parade of a New Game, Nefarious City is
+your hub and planets open as their Coordinates arrive. A save that is already past the parade keeps the game's own
+story order until you start a New Game for the slot. Turning it off with the 0 key is allowed, but the seed's logic
+expects it on.
 
 The client log tells you what it is waiting for. Useful commands:
 
 | Command | What it does |
 |---|---|
 | `/game` | What the game reports: RatchetRA version, seed, items received, locations checked, and whether the multipliers and progressive weapon caps are active |
-| `/unsaved` | Start without the companion. Progress is then **not** saved between game sessions |
+| `/companion on` / `off` | The client saves RatchetRA's progress (on, the default), or leaves it to `Start-Companion.bat` (off); without a setting it says where it saves |
+| `/unsaved` | Start without restoring or saving RatchetRA's progress. Progress is then **not** saved between game sessions |
 | `/resync` | Send every checked location to the server again |
 | `/report` | Save a report of what the game side sees (for bug reports and playtests) to Archipelago's `logs` folder |
 | `/shop` | With `shop_checks`: list what buying each of Ms. Zurkon's weapons still for sale sends (also listed each time her shop opens) |
@@ -99,13 +108,14 @@ The client log tells you what it is waiting for. Useful commands:
 | `20_ap_bridge.lua is not loaded` | Copy the file into `scripts` and restart the game. |
 | `RatchetRA's scripts are not loaded` | Install RatchetRA's full release (see step 2). |
 | `the game has a different seed loaded` | Set `seed = "random"` in `04_rando_settings.lua` and restart the game. Started a different slot? Restart the game before switching. |
-| `waiting for RatchetRA's companion` | Start `Start-Companion.bat`, or type `/unsaved`. |
+| `waiting for this seed's saved progress to be restored` | The client restores it once it finds the game; `/companion` says why it can't. With `/companion off`, start `Start-Companion.bat`. Or type `/unsaved`. |
+| `Planet shuffle is OFF` / `starts with your next New Game` | Press 0 in the game (if it's off), then start a New Game for this slot. |
 | `RatchetRA could not make the seed` | Look in rivet_hook's log for `RANDO-SEED` lines and report them. |
 
 If items only ever arrive on Nefarious City, look in `rivet.log` for `direct delivery`. `refused this exe (nothing
 patched)` means the helper DLL does not match your game: on the Epic version, use `epic/rando_give.dll` (step 2); on
 Steam, use RatchetRA's own.
 
-rivet_hook's log and RatchetRA's companion window show more detail. When reporting a problem, type `/report` in the
+rivet_hook's log shows more detail. When reporting a problem, type `/report` in the
 client and include the report it saves and the client's log (both in Archipelago's `logs` folder), and rivet_hook's
 log (`rivet.log` in the game folder: copy it before restarting the game, which starts a new one).

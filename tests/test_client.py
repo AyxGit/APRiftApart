@@ -51,6 +51,10 @@ class GameBridge:
     def call(self, function: str, *args) -> str:
         return self.game.call(function, *args)
 
+    def lua(self, chunk: str) -> str:
+        value = self.game.lua.execute(chunk)
+        return "" if value is None else str(value)
+
 
 def make_context(world, game: Game):
     from NetUtils import NetworkItem
@@ -90,6 +94,9 @@ def make_context(world, game: Game):
 
     ctx.vendor_text = VendorText(no_game)
     ctx.open_game_memory = no_game
+    # nor the real game's save folder: the built-in companion is off unless a test points it at a folder of its own
+    ctx.companion_on = False
+    ctx.companion.game_folder = lambda: None
     ctx.network_item = NetworkItem
     return ctx
 
@@ -201,10 +208,10 @@ def test_client_debug_and_report(world, tmp_path) -> None:
         reports = list(tmp_path.glob("RiftApart_report_*.txt"))
         assert len(reports) == 1
         text = reports[0].read_text(encoding="utf-8")
-        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.0 (protocol 4)")
+        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.1 (protocol 4)")
         assert "server not connected" in text
         assert "slot options: " in text and "bolt_multiplier=2" in text
-        assert "APRiftApart bridge 0.4.0 (protocol 4)" in text
+        assert "APRiftApart bridge 0.4.1 (protocol 4)" in text
         assert "state waiting" in text
         assert not ctx.want_report
 
@@ -345,3 +352,32 @@ def test_client_without_deathlink_leaves_deaths_alone(world) -> None:
         await ctx.shutdown()
 
     asyncio.run(run())
+
+
+def test_client_saves_and_restores_ratchetras_progress(world, tmp_path) -> None:
+    asyncio.run(companion_session(world, tmp_path))
+
+
+async def companion_session(world, tmp_path) -> None:
+    game = Game(RATCHETRA)
+    ctx = make_context(world, game)
+    ctx.companion_on = True
+    ctx.companion.game_folder = lambda: str(tmp_path)
+    await ctx.tick()
+    game.frame(5)
+    await ctx.tick()                     # restoring: the client finds nothing saved and starts fresh
+    assert "state=ready" in game.call("ap_status")
+    lid = game.eval("RANDO.on_gold_bolt('Sargasso 2')")
+    ctx.companion_next = 0.0
+    await ctx.tick()
+    saved = list((tmp_path / "rando_companion" / "randomizer_saves").glob("rando_*.lua"))
+    assert saved and lid in saved[0].read_text(encoding="utf-8")
+
+    again = Game(RATCHETRA)              # the game restarted
+    ctx.bridge = GameBridge(again)
+    ctx.options_sent = False
+    await ctx.tick()
+    again.frame(5)
+    await ctx.tick()
+    assert "state=ready" in again.call("ap_status")
+    assert again.eval(f"RANDO.state.collected['{lid}']") is True

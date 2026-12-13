@@ -33,7 +33,8 @@ restart the game, or that session's log is lost.
 ## Session A: progressive weapons, level checks, multipliers
 
 Open the **Ratchet & Clank: Rift Apart Client**, connect (`/connect localhost`, slot `Tester`), and type
-`/debug on` first. Then start RatchetRA's companion and the game, and choose **New Game**.
+`/debug on` first. Then start the game and choose **New Game** (the client saves RatchetRA's progress; no companion
+window).
 
 | # | Do | Should happen | Note |
 |---|---|---|---|

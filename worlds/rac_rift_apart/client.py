@@ -21,6 +21,10 @@ sends (ap_shop_info), and lists what those still for sale send each time her sho
 Windows it also writes it into her weapons' descriptions in the game's memory (vendor_text.py, /shop_text). With
 death_link it tags its connection, sends a death when the game's count of them goes up (ap_status deaths=), and for a
 death from someone else sets Ratchet's HP to 0 where ap_kill says it is (hero_health.py, Windows), then ap_killed.
+
+World 0.4.1: the client does RatchetRA's companion's job (companion.py): it restores RatchetRA's progress for the seed
+when the game starts and saves it whenever it changes, to the companion's own files, so Start-Companion.bat is no
+longer needed (/companion off leaves the job to it).
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ from CommonClient import (ClientCommandProcessor, CommonContext, get_base_parser
 from NetUtils import ClientStatus, NetworkItem
 
 from .bridge import DEFAULT_PIPE, BridgeError, LuaError, RivetBridge, parse_status
+from .companion import Companion, CompanionError
 from .items import GAME_NAME, ITEM_ID_TO_KEY
 from .locations import LOCATION_ID_TO_KEY, LOCATION_KEY_TO_ID, LOCATIONS
 from .hero_health import parse_answer, zero_health
@@ -47,13 +52,15 @@ POLL_SECONDS = 1.0
 ITEMS_PER_CALL = 20
 MESSAGES_PER_POLL = 3
 COMPANION_WARNING_SECONDS = 30
+COMPANION_SECONDS = 2.0               # how often RatchetRA's progress is looked at for a save
 
 STATE_HELP = {
     "no_ratchetra": "RatchetRA's scripts are not loaded. Install RatchetRA's full release in the game's scripts folder.",
     "waiting": "the game is waiting for this client to connect to the Archipelago server.",
     "generating": "RatchetRA is preparing the seed.",
-    "restoring": "waiting for RatchetRA's companion to restore this seed's progress (Start-Companion.bat). "
-                 "To play without it, type /unsaved (progress is then not saved between game sessions).",
+    "restoring": "waiting for this seed's saved progress to be restored. The client does that itself once it finds "
+                 "the game's folder; with /companion off, RatchetRA's Start-Companion.bat does. To play without "
+                 "saving, type /unsaved (progress is then not saved between game sessions).",
     "wrong_seed": "the game has a different seed loaded. Make sure 04_rando_settings.lua says seed = \"random\", "
                   "then restart the game.",
     "failed": "RatchetRA could not make the seed.",
@@ -129,6 +136,25 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
             logger.info(f"DeathLink on: {status.get('deaths', '0')} deaths in this game session"
                         + (f"; a death from {self.ctx.pending_kill} is waiting to be passed on" if self.ctx.pending_kill
                            else ""))
+        return True
+
+    def _cmd_companion(self, setting: str = "") -> bool:
+        """Save and restore RatchetRA's progress in this client (/companion on, the default), or leave it to
+        RatchetRA's Start-Companion.bat (/companion off)."""
+        setting = setting.lower()
+        if setting not in ("", "on", "off"):
+            logger.info("Usage: /companion on, or /companion off")
+            return False
+        if setting:
+            self.ctx.companion_on = setting == "on"
+        job = self.ctx.companion
+        if not self.ctx.companion_on:
+            logger.info("RatchetRA's progress: saved by RatchetRA's Start-Companion.bat (/companion on: by this client).")
+        else:
+            where = job.save_dir or "the game's folder (not found yet)"
+            logger.info(f"RatchetRA's progress: saved by this client to {where}; {job.saves} saves this session"
+                        + (f"; restored from {job.restored_from}" if job.restored_from else "")
+                        + (f" ({job.problem})" if job.problem else ""))
         return True
 
     def _cmd_unsaved(self) -> bool:
@@ -221,6 +247,9 @@ class RiftApartContext(CommonContext):
         self.vendor_text_busy = False
         self.vendor_text_next = 0.0
         self.shuffle_seen = ""                # planet shuffle as last told (ap_status shuffle=)
+        self.companion = Companion(lambda expression: self.bridge.lua("return " + expression), log=logger.info)
+        self.companion_on = True              # /companion: this client saves RatchetRA's progress
+        self.companion_next = 0.0
 
     # ------------------------------------------------------------------ server
     async def server_auth(self, password_requested: bool = False) -> None:
@@ -334,6 +363,9 @@ class RiftApartContext(CommonContext):
         await self.playtest_requests(status)
 
         state = status.get("state", "")
+        if self.companion_on and (state == "restoring" or (state == "ready" and time.monotonic() >= self.companion_next)):
+            self.companion_next = time.monotonic() + COMPANION_SECONDS
+            await self.run_companion()
         if self.seed_text is None:
             self.problem("Game found. Connect to the Archipelago server to start.")
             return
@@ -380,6 +412,20 @@ class RiftApartContext(CommonContext):
         await self.death_link(status)
         await self.shop(status)
         await self.show_messages()
+
+    async def run_companion(self) -> None:
+        """RatchetRA's companion's job: restore the seed's progress once, then save it whenever it changes."""
+        try:
+            await asyncio.to_thread(self.companion.step)
+            problem = ""
+        except (CompanionError, OSError, ValueError) as error:
+            problem = str(error)
+        except LuaError as error:
+            problem = f"RatchetRA refused: {error}"
+        if problem != self.companion.problem:
+            self.companion.problem = problem
+            if problem:
+                logger.warning(f"Saving RatchetRA's progress: {problem}")
 
     def tell_shuffle(self, shuffle: str) -> None:
         """Planet shuffle, once per change: the seed's logic expects it on."""

@@ -39,7 +39,7 @@
 
 AP_BRIDGE = AP_BRIDGE or {}
 local A = AP_BRIDGE
-A.VERSION = "0.4.0"
+A.VERSION = "0.4.1"
 A.PROTOCOL = 4
 A.WRITTEN_FOR_KIT = "10.0.39"       -- RatchetRA v0.75
 
