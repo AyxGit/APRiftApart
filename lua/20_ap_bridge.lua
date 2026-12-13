@@ -878,6 +878,35 @@ if reset_for_new_game then
   end
 end
 
+-- ------------------------------------------------------------------------------------------------------------
+-- story objectives seen (0.4.1), for future objective checks. Story checks are two per planet (RatchetRA's model),
+-- and the game's objective names are only known from play: every objective the game reports done
+-- (ObjectiveStateChangedEvent, ObjectiveState 2) is recorded in R.state.ap_objectives["<mission>/<objective>"] = its
+-- order, saved with RatchetRA's state, and listed by ap_objectives (the client adds them to /report). No event slot of
+-- its own: RatchetRA's R.on_objective, which its own subscription calls, is wrapped.
+-- ------------------------------------------------------------------------------------------------------------
+A.OBJECTIVES_MAX = 3000
+A.OBJECTIVE_DONE = 2
+function A.note_objective(mission, objective, state)
+  local S = R.state
+  if not (RANDO_SEED and RANDO_SEED.ap and S) or tonumber(state) ~= A.OBJECTIVE_DONE then return end
+  if type(mission) ~= "string" or type(objective) ~= "string" or mission == "" or objective == "" then return end
+  S.ap_objectives = S.ap_objectives or {}
+  S.ap_objectives_n = S.ap_objectives_n or 0
+  local key = mission .. "/" .. objective
+  if S.ap_objectives[key] or S.ap_objectives_n >= A.OBJECTIVES_MAX then return end
+  S.ap_objectives_n = S.ap_objectives_n + 1
+  S.ap_objectives[key] = S.ap_objectives_n
+  R.mark_changed()
+end
+local on_objective = R.on_objective
+if on_objective then
+  function R.on_objective(mission, objective, state, ...)
+    pcall(A.note_objective, mission, objective, state)
+    return on_objective(mission, objective, state, ...)
+  end
+end
+
 function A.tick()
   pcall(A.shuffle_pass)
   if A.ready() and #A.early_events > 0 then
@@ -994,6 +1023,20 @@ function ap_checks(page)
   page = math.max(1, math.tointeger(page) or 1)
   local out = {}
   for i = (page - 1) * A.PAGE + 1, math.min(#keys, page * A.PAGE) do out[#out + 1] = keys[i] end
+  return tostring(#keys) .. "|" .. table.concat(out, ",")
+end
+
+-- the story objectives seen done, in the order they were: "<total>|mission/objective,..." (a page of
+-- A.OBJECTIVES_PAGE: the pipe's answers stop at 4095 characters, and these names run to about 60)
+A.OBJECTIVES_PAGE = 50
+function ap_objectives(page)
+  local S = R.state
+  local keys = {}
+  for key in pairs(S and S.ap_objectives or {}) do keys[#keys + 1] = key end
+  table.sort(keys, function(a, b) return S.ap_objectives[a] < S.ap_objectives[b] end)
+  page = math.max(1, math.tointeger(page) or 1)
+  local out = {}
+  for i = (page - 1) * A.OBJECTIVES_PAGE + 1, math.min(#keys, page * A.OBJECTIVES_PAGE) do out[#out + 1] = keys[i] end
   return tostring(#keys) .. "|" .. table.concat(out, ",")
 end
 

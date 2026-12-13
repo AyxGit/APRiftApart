@@ -454,7 +454,25 @@ class RiftApartContext(CommonContext):
             self.game_status["debug"] = answer
         if self.want_report:
             self.want_report = False
-            self.save_report(await self.game_call("ap_report"))
+            report = await self.game_call("ap_report")
+            objectives = await self.read_objectives()
+            if objectives:
+                report += f"\n\n== story objectives seen done ({len(objectives)}, in order)\n" + \
+                          "\n".join(f"  {key}" for key in objectives)
+            self.save_report(report)
+
+    async def read_objectives(self) -> list[str]:
+        """The story objectives the game reported done (ap_objectives, paged), for future objective checks."""
+        keys: list[str] = []
+        try:
+            for page in range(1, 200):
+                total, _, text = (await self.game_call("ap_objectives", page)).partition("|")
+                keys += [key for key in text.split(",") if key]
+                if not text or len(keys) >= int(total or 0):
+                    break
+        except (LuaError, ValueError):
+            pass                # a bridge older than 0.4.1
+        return keys
 
     def save_report(self, game_report: str) -> str:
         """Write the game's report, with this client's side, to a file; returns its path."""

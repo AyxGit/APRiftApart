@@ -872,3 +872,42 @@ def test_new_game_goes_to_the_hub_after_the_parade(game: Game) -> None:
     objective("OBJ_INTRO_GOING_DOWN", 2)
     game.frame(2500)
     assert any("going to the hub" in line for line in game.logs), game.logs[-20:]
+
+
+# ------------------------------------------------------------------------------------------------------------
+# story objectives seen (0.4.1): recorded for future objective checks
+# ------------------------------------------------------------------------------------------------------------
+def objective(game: Game, mission: str, name: str, state: int) -> None:
+    game.fire("ObjectiveStateChangedEvent", MissionName=mission, ObjectiveName=name, ObjectiveState=state)
+
+
+def test_objectives_done_are_recorded_in_order(game: Game) -> None:
+    objective(game, "MIS_SARG_01_FIRST_VISIT", "OBJ_SARG_01_HEAD_TO_CAVE", 1)      # started: not recorded
+    objective(game, "MIS_SARG_01_FIRST_VISIT", "OBJ_SARG_01_HEAD_TO_CAVE", 2)
+    objective(game, "MIS_SARG_01_FIRST_VISIT", "OBJ_SARG_01_BOSS", 2)
+    objective(game, "MIS_SARG_01_FIRST_VISIT", "OBJ_SARG_01_HEAD_TO_CAVE", 2)      # again: once
+    assert game.call("ap_objectives", 1) == \
+        "2|MIS_SARG_01_FIRST_VISIT/OBJ_SARG_01_HEAD_TO_CAVE,MIS_SARG_01_FIRST_VISIT/OBJ_SARG_01_BOSS"
+    assert game.eval("RANDO.state.ap_objectives_n") == 2
+
+
+def test_objectives_are_paged_under_the_pipes_limit(game: Game) -> None:
+    for i in range(120):
+        objective(game, "MIS_SVALI_02_SECOND_VISIT", f"OBJ_SVALI_02_A_RATHER_LONG_OBJECTIVE_NAME_{i:03d}", 2)
+    pages = [game.call("ap_objectives", p) for p in (1, 2, 3)]
+    assert all(len(text) < 4000 for text in pages)
+    assert sum(len(text.split("|", 1)[1].split(",")) for text in pages) == 120
+
+
+def test_objectives_outside_archipelago_are_not_recorded() -> None:
+    plain = Game(RATCHETRA, bridge=False)
+    plain.frame(10)
+    assert plain.eval("AP_BRIDGE") is None
+
+
+def test_new_game_still_works_through_the_wrapped_objective_handler(game: Game) -> None:
+    game.eval("RANDO.on_gold_bolt('Sargasso 2')")
+    run = game.eval("RANDO.state.run")
+    objective(game, "MIS_INTRO", "OBJ_INTRO_PARADE_START_CINE", 1)
+    game.frame(10)
+    assert game.eval("RANDO.state.run") == run + 1
