@@ -43,7 +43,7 @@ item you get, including your starting items, comes from the Archipelago server.
   Breaker, Glitch, Omniglove), 21 armor pieces, and Bolts and Raritanium as filler, with weapon XP as an option.
 - **Progressive weapons (option):** as in the Ratchet & Clank 3 world, each weapon becomes a stack of Progressive
   items. The first gives the weapon, each further one lets it reach one more level, and the last gives its Omega
-  upgrade. A capped weapon's XP is held and handed back with its next Progressive item.
+  upgrade. A capped weapon is locked at the start of its level: XP it earns there is lost.
 - **Multipliers (option):** Bolts, Raritanium, weapon XP and hero XP, through the game's own economy settings (the
   ones Challenge Mode raises), outside Challenge Mode too.
 - **Shop checks (option):** Ms. Zurkon sells her own weapons, and the first purchase of each is a check. Her weapon

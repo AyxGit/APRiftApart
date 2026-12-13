@@ -52,8 +52,8 @@ of **Progressive** items (Progressive Enforcer, Progressive Ricochet, ...):
   on to level 5.
 - The last one also gives its Omega upgrade (levels 6 to 10) when `omega_weapons` is on.
 
-A weapon at its cap stops gaining XP. The XP it earns there is kept, and handed back when its next Progressive item
-arrives. The Burst Pistol from the prologue counts as its first Progressive item.
+A weapon at its cap is locked at the start of its level: it gains no XP until its next Progressive item arrives, and
+the XP it earns meanwhile is lost. The Burst Pistol from the prologue counts as its first Progressive item.
 
 Pair it with `weapon_level_checks: up_to_level_5`: a weapon's level checks then need that many of its Progressive
 items, and may hold your other weapons' Progressive items, so leveling one weapon can unlock the next. Nothing you

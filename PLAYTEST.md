@@ -42,8 +42,8 @@ window).
 | A2 | Play into the prologue | Your starting items arrive from the server: Coordinates, Hoverboots, Map-O-Matic, and your starting weapons as their first Progressive copy | |
 | A3 | Pick up a Gold Bolt (or finish a story mission) | The HUD says `Archipelago: <location>`, nothing is paid out, and the client says `Sent 1 location check(s)` | |
 | A4 | In the server window: `/send Tester Progressive Enforcer` | The HUD says you got the Enforcer. A second `/send` says `Progressive Enforcer: up to level 2` (if the Enforcer was a starting weapon, the first `/send` already says so) | |
-| A5 | Fight with a weapon until it levels up (before its cap allows) | The HUD says the weapon `is capped at level N until its next Progressive item`. **Watch the weapon's level and XP bar:** does it drop back at once, at the next kill, or not at all? | |
-| A6 | `/send Tester Progressive <that weapon>` | The held XP comes back over a few seconds and the level-ups it allows happen one at a time, each a level check | |
+| A5 | Fight with a capped weapon | Its XP bar stays at the start of its level and it never levels up. If it ever does, the HUD says it `is capped at level N` and no level check is sent: note how much XP that took | |
+| A6 | `/send Tester Progressive <that weapon>` | The weapon earns XP again, from the start of its level, up to the next level (a level check) | |
 | A7 | Level a weapon that is not capped | `Archipelago: <weapon> level 2`, and a check is sent | |
 | A8 | Level Ratchet up (hero level) | `Archipelago: Hero level N`, and a check is sent | |
 | A9 | Note the Bolts from a crate before and after `/game` says the multipliers are `set in the game` | About 3× as many Bolts. Weapon XP should also come about twice as fast | |

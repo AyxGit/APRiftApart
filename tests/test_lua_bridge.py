@@ -386,30 +386,36 @@ def test_prologue_burst_pistol_is_not_given_again() -> None:
     assert game.eval("AP_BRIDGE.cap('weapon:burst_pistol')") == 1
 
 
-def test_capped_weapon_keeps_its_xp_for_later() -> None:
+def test_capped_weapon_is_locked_at_the_start_of_its_level() -> None:
     game = progressive_game()
     receive(game, "progressive:enforcer")                              # cap 1
-    play(game, 200, gain=300)                                          # crosses 1000 XP: a level-up past the cap
-    assert game.xp("enforcer") < THRESHOLD[2]                          # set back below level 2
+    play(game, 200, gain=300)                                          # 3000 XP earned: more than level 2 needs
+    assert game.xp("enforcer") < THRESHOLD[2]                          # never reached level 2
+    assert game.xp("enforcer") == 0                                    # locked where level 1 began: nothing banked
     assert "weaponlevel:enforcer:2" not in checks(game)
     assert status(game)["caps"] == "on"
-    held = game.eval("RANDO.state.ap_wxp['weapon:enforcer'].bank")
-    assert held + game.xp("enforcer") == 10 * 300                      # nothing lost: held
-    assert any("capped at level 1" in n for n in game.notices)
+    assert game.eval("RANDO.state.ap_wxp['weapon:enforcer'].bank") is None
 
-    receive(game, "progressive:enforcer")                              # cap 2: the held XP comes back
-    play(game, 400)
+    receive(game, "progressive:enforcer")                              # cap 2: it earns again
+    play(game, 400, gain=300)
     assert "weaponlevel:enforcer:2" in checks(game)
     assert level_of(game.xp("enforcer")) == 2                          # and stops at the new cap
     assert "weaponlevel:enforcer:3" not in checks(game)
-    total = game.xp("enforcer") + game.eval("RANDO.state.ap_wxp['weapon:enforcer'].bank")
-    assert total == 10 * 300
 
-    receive(game, *["progressive:enforcer"] * 4)                       # every copy: the rest is handed back
-    play(game, 2000)
-    assert game.eval("RANDO.state.ap_wxp['weapon:enforcer'].bank") == 0
-    assert game.xp("enforcer") == 10 * 300
+    receive(game, *["progressive:enforcer"] * 4)                       # every copy: no cap left
+    play(game, 2000, gain=300)
     assert "weaponlevel:enforcer:3" in checks(game)
+
+
+def test_rollover_past_the_cap_goes_back_and_waits() -> None:
+    game = progressive_game()
+    receive(game, "progressive:enforcer")                              # cap 1
+    game.set_xp("enforcer", 1200)                                      # a whole level between two looks
+    game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=1, CurrentXP=1200)
+    game.frame(20)
+    assert game.xp("enforcer") == 0
+    assert "weaponlevel:enforcer:2" not in checks(game)
+    assert any("capped at level 1" in n for n in game.notices)
 
 
 def test_cap_without_weapon_records() -> None:
@@ -530,7 +536,7 @@ def test_report_lists_capped_weapons() -> None:
     report = game.call("ap_report")
     assert "weapon records: found\n  held: enforcer 0 XP" in report
     assert "weapon:enforcer: copies 2 of 6, cap 2" in report
-    assert "held weapon:enforcer XP 3500 -> 0" in report
+    assert "locked weapon:enforcer XP 3500 -> 0" in report
 
 
 def test_debug_trace_goes_to_rivet_log(game: Game) -> None:

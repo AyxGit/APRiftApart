@@ -119,8 +119,8 @@ class ProgressiveWeapons(Choice):
     off: a weapon is one item, and it levels up as in the normal game.
     manual_leveling: the first Progressive item of a weapon gives you the weapon, and each one after it lets it reach
     one more level (2, 3, 4, 5). The last one also gives its Omega upgrade when omega_weapons is on. A weapon at its
-    cap stops gaining XP; the XP it earns there is kept and handed back when its next Progressive item arrives.
-    The cap in the game has not been tried in the game yet."""
+    cap is locked at the start of its level: it gains no XP until its next Progressive item, and the XP it earns
+    meanwhile is lost."""
     display_name = "Progressive Weapons"
     option_off = 0
     option_manual_leveling = 1

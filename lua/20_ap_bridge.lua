@@ -332,14 +332,15 @@ end
 -- THE CAP. The game's XP table (WeaponConfig.LevelList[].XPRequired) is an array of structs, which rivet_hook can
 -- neither read nor write, so the cap works on the weapon's XP instead: RatchetRA's Omega module finds each weapon's
 -- record (WeaponItemPrius.XP, +16 from its item id, the same write RatchetRA's own XP rewards use). When the game
--- reports a level-up past the cap (WeaponLevelUpEvent: NewLevel, CurrentXP), the XP is set back to where the capped
--- level began and the difference is held in R.state.ap_wxp[weapon].bank; XP the weapon earns while capped is held
--- the same way. The next copy hands the held XP back a little at a time, so the levels it allows come one by one.
--- NOT VERIFIED IN THE GAME: that the level shown drops back with the XP (RatchetRA's note on its XP rewards: the
--- level may only follow the written XP at the next kill). Without the Omega module's records (or with their layout
--- not trusted) nothing is written: weapons then level as normal and only the level checks wait for the copies.
-A.CAP_EVERY = 20                 -- frames between checks of capped weapons
-A.BANK_MIN_STEP = 100            -- XP handed back per check at least, once a cap is lifted
+-- reports a level (WeaponLevelUpEvent: NewLevel, CurrentXP), the XP it had then is where that level began. A weapon
+-- at its cap is LOCKED at the start of its level: every A.CAP_EVERY frames its XP is set back to where the level
+-- began, so it can't build up towards the next one, and XP earned while capped is lost (0.4.2: the first playtest
+-- showed the old way, holding XP only after a level-up past the cap, let that level-up through, and the game keeps a
+-- level it showed even when its XP is written back). Locking from the start of the level, a rollover needs a whole
+-- level's XP between two looks. If one happens anyway, the XP goes back to where the capped level began and its level
+-- check still waits for the copy. Without the Omega module's records (or with their layout not trusted) nothing is
+-- written: weapons then level as normal and only the level checks wait for the copies.
+A.CAP_EVERY = 10                 -- frames between looks at capped weapons
 A.caps = { writes = 0, error = nil }
 
 function A.progressive() return RANDO_SEED and RANDO_SEED.ap and tonumber((A.options or {}).progressive_weapons) == 1 end
@@ -396,20 +397,24 @@ function A.write_xp(w, value)
   return nil
 end
 
--- a level-up past the cap: the XP goes back to where the capped level began, the rest is held
-function A.hold(w, level, xp)
+-- a weapon at its cap: its XP back to where the capped level began (true: done or nothing to do; false: no access)
+function A.lock(w)
   local st = A.wxp(w)
-  st.hi = (st.hi and math.min(st.hi, xp)) or xp      -- the next level needs this much XP at most
-  local now = A.read_xp(w) or xp
+  local now = A.read_xp(w)
+  if not now then return false end
   if now <= st.floor then return true end
   if A.write_xp(w, st.floor) then
-    st.bank = st.bank + (now - st.floor)
-    st.held = true
     R.mark_changed()
-    A.trace("held", w, "XP", now, "->", st.floor, "bank", st.bank)
+    A.trace("locked", w, "XP", now, "->", st.floor)
     return true
   end
   return false
+end
+-- a level-up past the cap (a rollover between two looks)
+function A.hold(w, level, xp)
+  local st = A.wxp(w)
+  st.hi = (st.hi and math.min(st.hi, xp)) or xp      -- the next level needs this much XP at most
+  return A.lock(w)
 end
 
 function A.on_weapon_level(fields)
@@ -708,37 +713,21 @@ function A.receive_progressive(key, prefix, index)
   if (st.seen or 1) > st.level then
     A.record_levels("weaponlevel:" .. w:sub(8) .. ":", math.min(st.seen, allowed), label)
   end
-  if st.held and st.level < allowed then st.held = false end
   R.mark_changed()
   return true
 end
 
--- every A.CAP_EVERY frames: hold the XP of capped weapons, hand held XP back once a cap is lifted
+-- every A.CAP_EVERY frames: each weapon at its cap is locked at the start of its level
 function A.cap_pass()
-  if not (A.progressive() and R.state and R.state.ap_wxp and A.ready()) then return end
-  for _, w in ipairs(GEN.sorted_keys(R.state.ap_wxp)) do
-    local st = R.state.ap_wxp[w]
+  if not (A.progressive() and R.state and A.ready() and A.xp_access()) then return end
+  local steps = (A.options or {}).progressive_steps
+  if type(steps) ~= "table" then return end
+  for _, w in ipairs(GEN.sorted_keys(steps)) do
     local cap = A.cap(w)
-    if st.held and cap and st.level >= cap then
-      local now = A.read_xp(w)
-      if now and now > st.floor and A.write_xp(w, st.floor) then
-        st.bank = st.bank + (now - st.floor)
-        R.mark_changed()
-        A.trace("held", w, "XP", now, "->", st.floor, "bank", st.bank)
-      end
-    elseif (st.bank or 0) > 0 and not st.held and cap and st.level >= cap then
-      st.held = true                            -- at the new cap: the rest waits for the next copy
-    elseif (st.bank or 0) > 0 and not st.held then
-      local now = A.read_xp(w)
-      if now then
-        local step = math.max(A.BANK_MIN_STEP, ((st.hi or st.floor) - st.floor) // 4)
-        local give = math.min(st.bank, step)
-        if A.write_xp(w, now + give) then
-          st.bank = st.bank - give
-          R.mark_changed()
-          A.trace("released", w, "XP", now, "->", now + give, "bank", st.bank)
-        end
-      end
+    if cap and (A.copies(w) > 0 or w == "weapon:burst_pistol") then
+      local st = A.wxp(w)
+      st.bank, st.held = nil, nil                  -- 0.4.1 kept XP in a bank: dropped
+      if st.level >= cap then A.lock(w) end
     end
   end
 end
@@ -1269,9 +1258,9 @@ function ap_report()
     if A.progressive() and S then
       for _, w in ipairs(sorted(S.ap_wxp)) do
         local st = S.ap_wxp[w]
-        add("  %s: copies %d of %s, cap %s, level %d, floor %d, bank %d, held %s, seen %s", w, A.copies(w),
-            tostring(A.steps(w)), tostring(A.cap(w) or "none"), st.level or 1, st.floor or 0, st.bank or 0,
-            yes(st.held), tostring(st.seen or "-"))
+        add("  %s: copies %d of %s, cap %s, level %d, floor %d, seen %s", w, A.copies(w),
+            tostring(A.steps(w)), tostring(A.cap(w) or "none"), st.level or 1, st.floor or 0,
+            tostring(st.seen or "-"))
       end
     end
   end)

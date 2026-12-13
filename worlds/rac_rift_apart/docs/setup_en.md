@@ -95,8 +95,8 @@ The client log tells you what it is waiting for. Useful commands:
   to normal RatchetRA. Normal RatchetRA needs the bridge file removed.
 - Items given while the game was closed are delivered the next time the client connects.
 - With multipliers set, they take effect once a level has loaded its economy settings; `/game` says when.
-- With `progressive_weapons`, a weapon at its cap shows a message and stops gaining XP; the XP is kept and comes back
-  with the weapon's next Progressive item. The cap needs RatchetRA to have found your weapons in memory (it does this
+- With `progressive_weapons`, a weapon at its cap is locked at the start of its level: it gains no XP (what it
+  earns is lost) until the weapon's next Progressive item. The cap needs RatchetRA to have found your weapons in memory (it does this
   for its own XP rewards); until it has, weapons level as normal and only their level checks wait for the items.
 
 ## Troubleshooting
