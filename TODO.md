@@ -60,17 +60,6 @@ So two kinds of check are possible:
   name it, but enemies drop Raritanium too, at random places. Needed: whether something tells a deposit's crystals
   from an enemy's (what broke just before), and a recording of every deposit on every planet.
 
-## DeathLink: receiving a death
-
-Not a check, but it needs readings too. A `DamageRequest` of 1,000,000 queued to the hero arrives and does nothing,
-and a real hit (an explosive crate, 2026-12-12) sent no `DamageRequest`, `DamagePacket`, `DamageEvent` or
-`HealthChangedEvent` for the hero at all, so the game's damage can't be imitated with events.
-
-- Next: find the hero's health in memory, as the shop descriptions were found: scan for a value that drops with each
-  hit and comes back with a health pickup (the hero configs, `SharedHeroConfig` / `UniqueHeroConfig`, may give the
-  maximum), then have the client write 0 there. Or try `HeroRequestRespawnEvent` / `HeroFallingRespawnEvent`, which
-  might send Ratchet back to a checkpoint as a fall does: not a death, but a penalty.
-
 ## Spybots and Lorbs: let them hold progression
 
 They are locations already, but only ever hold filler, because RatchetRA has not confirmed their pickup events.

@@ -24,6 +24,7 @@ BRIDGE = ROOT / "lua" / "20_ap_bridge.lua"
 
 STAND_IN = r"""
 HARNESS = { logs = {}, frames = {}, events = {}, notices = {}, queued = {}, frame_no = 0, clock = 0, configs = {},
+            components = { HeroHealth = "0000000060000000" },
             authored = {} }
 local H = HARNESS
 local function words(...)
@@ -76,6 +77,12 @@ rivet = setmetatable({
   end,
   scene_ready = function() return true end,
   hero = function() return 1 end,
+  -- the hero's components: HARNESS.components[name] = address (hex text), as rivet.component gives it
+  component = function(handle, name)
+    local address = H.components and H.components[name]
+    if address then return { address = address, size = 248, handle = handle } end
+    return nil
+  end,
   checkpoints = function() return {} end,
   hash = function() return 0 end,
 }, { __index = function() return function() return nil end end })

@@ -575,16 +575,19 @@ end
 -- DeathLink (world 0.4.0, option death_link; the client tags its connection and talks to the server)
 -- ------------------------------------------------------------------------------------------------------------
 -- Your deaths: PlayerDeathEvent (seen in the game: one per death, sent by the hero), counted in A.dl.deaths for the
--- client (ap_status deaths=). Someone else's: the client calls ap_kill, which sends the hero a DamageRequest far
--- above any health (rivet.queue_event). The death that follows is not counted, so it is not sent back.
--- TRIED IN THE GAME (2026-12-12, 3.630.1.0 Epic): IT DOES NOT KILL. The request reached the hero (event.captures:
--- target the hero, Amount 1000000) and nothing followed: no DamagePacket, DamageEvent, DamageIgnoredEvent or death.
--- A real hit (an explosive crate) sent none of those events either: the game's damage is direct calls, not events.
--- So a DeathLink only shows its message for now; the kill needs the hero's health found in memory (TODO.md).
+-- client (ap_status deaths=). Someone else's: the client asks ap_kill where the hero's HP is, sets it to 0 itself
+-- (Lua cannot write memory: hero_health.py, WriteProcessMemory) and reports with ap_killed. The death that follows
+-- is not counted, so it is not sent back.
+-- Seen in the game (2026-12-12, 3.630.1.0 Epic): the hero's HeroHealth component (rivet.component gives its address,
+-- which changes when the hero respawns, so it is asked for each time) holds his maximum HP at +0x80 and his current
+-- HP at +0x88, both floats (200 and 200; a hit took the current one to 170). Writing 0 there killed Ratchet within
+-- two seconds; he came back at 200. Events cannot do it: a DamageRequest of 1000000 queued to the hero arrived and was
+-- ignored, and a real hit (an explosive crate) sent no damage events for the hero at all.
 A.DEATHLINK_GRACE = 600          -- frames after a DeathLink kill whose death is not sent back (about 10 s)
 A.RESPAWN_FRAMES = 600           -- frames after a death before a DeathLink kill is tried (the respawn)
-A.KILL_EVENT = "DamageRequest"
-A.KILL_AMOUNT = 1000000
+A.HEALTH_COMPONENT = "HeroHealth"
+A.HEALTH_MAX = 0x80              -- offsets of the floats in it
+A.HEALTH_NOW = 0x88
 A.dl = { deaths = 0, kills = 0, absorbed = 0, last_death = nil, grace_until = -1, error = nil }
 
 function A.on_player_death()
@@ -599,14 +602,15 @@ function A.on_player_death()
   A.trace("death", d.deaths)
 end
 
-function A.kill_hero()
+-- where the hero's HeroHealth component is now (an address as hex text), or nil and why not
+function A.hero_health()
   local hero = rivet.hero and rivet.hero()
-  if not hero then return false, "no hero" end
-  if not rawget(rivet, "queue_event") then return false, "this rivet_hook cannot queue events" end
-  local ok, res = pcall(rivet.queue_event, A.KILL_EVENT, { target = hero, fields = { Amount = A.KILL_AMOUNT } })
-  if not ok then return false, tostring(res) end
-  if not res then return false, "the event was not queued" end
-  return true
+  if not hero then return nil, "no hero" end
+  if not rawget(rivet, "component") then return nil, "this rivet_hook cannot find components" end
+  local ok, c = pcall(rivet.component, hero, A.HEALTH_COMPONENT)
+  if not ok then return nil, tostring(c) end
+  if type(c) ~= "table" or type(c.address) ~= "string" then return nil, "the hero has no " .. A.HEALTH_COMPONENT end
+  return c.address
 end
 
 if R.subscribe then
@@ -914,19 +918,29 @@ function ap_say(text, kind)
 end
 
 -- someone else's DeathLink: "ok" (the hero was sent his death), or "wait:<why>" (the client tries again)
+-- someone else's DeathLink, step 1: "hp:<HeroHealth address>:<max HP offset>:<current HP offset>" for the client to
+-- write 0 to, or "wait:<why>" (the client asks again). The grace starts now, before the write: the death it causes
+-- may come before ap_killed.
 function ap_kill(source)
   if not A.ready() then return "wait:not ready" end
   local d = A.dl
   if d.last_death and A.frames - d.last_death < A.RESPAWN_FRAMES then return "wait:respawning" end
-  local ok, err = A.kill_hero()
-  if not ok then
+  local address, err = A.hero_health()
+  if not address then
     d.error = err
     return "wait:" .. tostring(err)
   end
   d.error = nil
+  d.grace_until = A.frames + A.DEATHLINK_GRACE
+  A.trace("DeathLink from", tostring(source), "HeroHealth at", address)
+  return string.format("hp:%s:%d:%d", address, A.HEALTH_MAX, A.HEALTH_NOW)
+end
+
+-- step 2: the client set the hero's HP to 0
+function ap_killed(source)
+  local d = A.dl
   d.kills = d.kills + 1
   d.grace_until = A.frames + A.DEATHLINK_GRACE
-  A.trace("DeathLink from", tostring(source))
   R.history("DeathLink from " .. tostring(source))
   R.say("DeathLink: " .. tostring(source or "someone") .. " died", { type = "corner", duration = 4 })
   return "ok"

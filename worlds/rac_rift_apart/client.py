@@ -18,8 +18,9 @@ saves what the bridge sees and reads from the game, with this client's side, to 
 
 World 0.4.0: with shop_checks the client scouts Ms. Zurkon's locations and tells the game what buying each weapon
 sends (ap_shop_info), and lists what those still for sale send each time her shop opens (and on /shop); on
-Windows it also writes it into her weapons' descriptions in the game's memory (vendor_text.py, /shop_text); with death_link it tags its connection, sends a death when the game's count of them goes up
-(ap_status deaths=) and passes deaths from others to the game (ap_kill).
+Windows it also writes it into her weapons' descriptions in the game's memory (vendor_text.py, /shop_text). With
+death_link it tags its connection, sends a death when the game's count of them goes up (ap_status deaths=), and for a
+death from someone else sets Ratchet's HP to 0 where ap_kill says it is (hero_health.py, Windows), then ap_killed.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from NetUtils import ClientStatus, NetworkItem
 from .bridge import DEFAULT_PIPE, BridgeError, LuaError, RivetBridge, parse_status
 from .items import GAME_NAME, ITEM_ID_TO_KEY
 from .locations import LOCATION_ID_TO_KEY, LOCATION_KEY_TO_ID, LOCATIONS
+from .hero_health import parse_answer, zero_health
 from .vendor_text import ProcessMemory, VendorText, reward_text
 
 PROTOCOL = "4"
@@ -190,6 +192,9 @@ class RiftApartContext(CommonContext):
         self.report_dir: str | None = None    # where reports go (default: Archipelago's logs folder)
         self.deaths_seen: int | None = None   # the game's death count last seen (None: not looked at yet)
         self.pending_kill: str | None = None  # a DeathLink from someone else, until the game has passed it on
+        self.open_game_memory = ProcessMemory  # () -> the game's memory (tests put a stand-in here)
+        self.kill_next = 0.0                  # when to try a kill that failed again
+        self.kill_problem: str | None = None
         self.want_scout = False               # shop_checks: ask the server what Ms. Zurkon's weapons send
         self.shop_lines: list[list[str]] = [] # [location key, what buying it sends, its planet], for ap_shop_info
         self.shop_info_sent = False
@@ -464,10 +469,48 @@ class RiftApartContext(CommonContext):
         elif deaths > self.deaths_seen:
             self.deaths_seen = deaths
             await self.send_death(f"{self.player_names.get(self.slot, 'A player')} was defeated in Rift Apart.")
-        if self.pending_kill is not None:
-            answer = await self.game_call("ap_kill", self.pending_kill)
-            if answer == "ok":
-                self.pending_kill = None
+        if self.pending_kill is not None and time.monotonic() >= self.kill_next:
+            await self.pass_on_death(self.pending_kill)
+
+    KILL_RETRY = 5.0                 # seconds before a kill that failed is tried again
+
+    async def pass_on_death(self, source: str) -> None:
+        """Someone else's death: Ratchet's HP to 0 where the bridge says it is (it may say wait: a respawn)."""
+        answer = await self.game_call("ap_kill", source)
+        if answer == "ok":                         # a bridge that kills by itself
+            self.pending_kill = None
+            return
+        target = parse_answer(answer)
+        if target is None:
+            return                                 # "wait:...": asked again next time
+        result = await asyncio.to_thread(self.kill_hero, target)
+        if result == "ok":
+            await self.game_call("ap_killed", source)
+            self.pending_kill, self.kill_problem = None, None
+            logger.info(f"DeathLink from {source}: Ratchet's HP is set to 0.")
+            return
+        if os.name != "nt":
+            self.pending_kill = None
+            logger.warning(f"DeathLink from {source}: {result}.")
+            return
+        self.kill_next = time.monotonic() + self.KILL_RETRY
+        if result != self.kill_problem:
+            logger.warning(f"DeathLink from {source}: Ratchet could not be killed ({result}); trying again.")
+        self.kill_problem = result
+
+    def kill_hero(self, target: tuple[int, int, int]) -> str:
+        try:
+            memory = self.open_game_memory()
+        except OSError as error:
+            return str(error) or type(error).__name__
+        try:
+            return zero_health(memory, *target)
+        except OSError as error:
+            return str(error) or type(error).__name__
+        finally:
+            close = getattr(memory, "close", None)
+            if close:
+                close()
 
     async def shop(self, status: dict[str, str]) -> None:
         """Shop checks: find out what buying each of Ms. Zurkon's weapons sends, and tell the game."""

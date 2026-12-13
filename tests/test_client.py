@@ -89,6 +89,7 @@ def make_context(world, game: Game):
         raise OSError("no game in tests")
 
     ctx.vendor_text = VendorText(no_game)
+    ctx.open_game_memory = no_game
     ctx.network_item = NetworkItem
     return ctx
 
@@ -305,14 +306,22 @@ def test_client_shop_checks_and_deathlink(world) -> None:
         await ctx.tick()
         assert len(deaths_sent) == 1
 
-        # someone else's waits out the respawn, then kills the hero; that death is not sent back
+        # someone else's waits out the respawn, then sets the hero's HP to 0; that death is not sent back
+        import struct
+        from test_vendor_text import FakeMemory
+        hero = FakeMemory({0x6000_0000: bytearray(248)})
+        hero.write(0x6000_0080, struct.pack("<ff", 200.0, 0.0))
+        hero.write(0x6000_0088, struct.pack("<f", 170.0))
+        ctx.open_game_memory = lambda: hero
         ctx.on_deathlink({"time": 1.0, "source": "Bob", "cause": "Bob fell"})
         await ctx.tick()
         assert ctx.pending_kill == "Bob"
         game.frame(game.eval("AP_BRIDGE.RESPAWN_FRAMES"))
         await ctx.tick()
         assert ctx.pending_kill is None
-        assert [e.name for e in game.h.queued.values()] == ["DamageRequest"]
+        assert struct.unpack("<f", hero.read(0x6000_0088, 4))[0] == 0.0
+        assert struct.unpack("<f", hero.read(0x6000_0080, 4))[0] == 200.0        # max HP untouched
+        assert any("DeathLink: Bob died" in n for n in game.notices)
         game.frame(10)
         game.fire("PlayerDeathEvent", ClientIndex=0)
         await ctx.tick()

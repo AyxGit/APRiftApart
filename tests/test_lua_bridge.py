@@ -702,9 +702,7 @@ def test_her_shop_lines_need_shop_checks(game: Game) -> None:
 
 
 # ---------------------------------------------------------------------------------------------- 0.4.0: DeathLink
-def queued(game: Game) -> list[dict]:
-    return [{"name": e.name, "target": e.options.target, "amount": e.options.fields.Amount}
-            for e in game.h.queued.values()]
+HP_ANSWER = "hp:0000000060000000:128:136"           # the harness's HeroHealth, max HP at +0x80, current at +0x88
 
 
 def test_deaths_are_counted(game: Game) -> None:
@@ -715,10 +713,16 @@ def test_deaths_are_counted(game: Game) -> None:
 
 
 def test_deathlink_kills_the_hero_once_and_is_not_sent_back(game: Game) -> None:
-    assert game.call("ap_kill", "Alice") == "ok"
-    assert queued(game) == [{"name": "DamageRequest", "target": 1, "amount": game.eval("AP_BRIDGE.KILL_AMOUNT")}]
-    assert any("Alice" in n for n in game.notices + game.logs)
-    # the death that follows is not one of yours
+    # the bridge says where the hero's HP is; the client writes 0 there and reports it
+    assert game.call("ap_kill", "Alice") == HP_ANSWER
+    # the death can come before ap_killed: it is not one of yours already
+    game.frame(5)
+    game.fire("PlayerDeathEvent", ClientIndex=0)
+    assert status(game)["deaths"] == "0"
+    assert game.call("ap_killed", "Alice") == "ok"
+    assert any("DeathLink: Alice died" in n for n in game.notices)
+    assert "DeathLink kills 1" in game.call("ap_report")
+    # nor is one just after it
     game.frame(30)
     game.fire("PlayerDeathEvent", ClientIndex=0)
     assert status(game)["deaths"] == "0"
@@ -731,20 +735,19 @@ def test_deathlink_kills_the_hero_once_and_is_not_sent_back(game: Game) -> None:
 def test_deathlink_waits_while_the_hero_respawns(game: Game) -> None:
     game.fire("PlayerDeathEvent", ClientIndex=0)
     assert game.call("ap_kill", "Alice") == "wait:respawning"
-    assert queued(game) == []
     game.frame(game.eval("AP_BRIDGE.RESPAWN_FRAMES"))
-    assert game.call("ap_kill", "Alice") == "ok"
+    assert game.call("ap_kill", "Alice") == HP_ANSWER
 
 
 def test_deathlink_waits_for_the_restore_and_a_refusal() -> None:
     fresh = Game(RATCHETRA)
     assert fresh.call("ap_kill", "Alice") == "wait:not ready"
     game = started(Game(RATCHETRA))
-    game.lua.execute("HARNESS.queue_refused = 'not a numeric field: Amount'")
-    assert game.call("ap_kill", "Alice").startswith("wait:")
-    assert "not a numeric field" in game.call("ap_report")
-    game.lua.execute("HARNESS.queue_refused = nil")
-    assert game.call("ap_kill", "Alice") == "ok"
+    game.lua.execute("HARNESS.components = {}")
+    assert game.call("ap_kill", "Alice") == "wait:the hero has no HeroHealth"
+    assert "the hero has no HeroHealth" in game.call("ap_report")
+    game.lua.execute("HARNESS.components = { HeroHealth = '0000000060000000' }")
+    assert game.call("ap_kill", "Alice") == HP_ANSWER
 
 
 def test_report_shows_shop_and_deathlink() -> None:

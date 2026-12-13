@@ -48,8 +48,8 @@ item you get, including your starting items, comes from the Archipelago server.
 - **Shop checks (option):** Ms. Zurkon sells her own weapons, and the first purchase of each is a check. Her weapon
   descriptions say what buying each one sends ("Reward: Hookshot → Alice"; the client writes the game's loaded text in
   memory, on Windows), and the client lists it too. How dear a weapon may be and still hold progression is an option.
-- **DeathLink (option):** your deaths are sent. Deaths from others only show a message for now: the kill doesn't
-  work yet (see Known limits).
+- **DeathLink (option):** your deaths are sent, and a death from someone else sets Ratchet's HP to 0 (the client
+  writes it in the game's memory, on Windows).
 - **Goal:** defeat Emperor Nefarious, or collect a number of Gold Bolts.
 - **Tracker:** [Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases) support, without a YAML.
 
@@ -87,9 +87,9 @@ See the **[setup guide](worlds/rac_rift_apart/docs/setup_en.md)**. In short:
 - Without `shop_checks`, Ms. Zurkon's weapon shop is closed (RatchetRA's `shop_weapons = 0`), because its stock
   would bypass the item pool.
 - 0.4.0's shop checks and DeathLink use purchase, shop and death events that have been watched in the game, but no
-  seed has used them yet. The DeathLink kill doesn't work: tried twice in the game on 2026-12-12, a `DamageRequest`
-  of 1,000,000 queued to Ratchet arrived and was ignored, and a real hit (an explosive crate) sent no damage events at
-  all. Killing him needs his health found in memory (see TODO.md). Her
+  seed has used them yet. DeathLink's kill was tried by hand in the game: a deadly `DamageRequest` event is ignored
+  (the game's damage doesn't go through events), but setting the current HP in his `HeroHealth` component to 0
+  killed Ratchet within two seconds, and he came back at full HP. Not yet during a seed. Her
   descriptions were rewritten by the client's own code in a running game (all 16; "Reward: Gold Bolt (yours)" and a
   long reward that wraps to a second line showed on her card, arrow included); not yet during a seed. A weapon you
   own shows its old description, which doesn't matter: its check has been sent. The HUD can't help in her shop: the game holds HUD messages back while it is open.

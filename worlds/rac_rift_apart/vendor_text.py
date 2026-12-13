@@ -233,7 +233,7 @@ class ProcessMemory:
 
     def __init__(self) -> None:
         if sys.platform != "win32":
-            raise OSError("descriptions can only be changed on Windows")
+            raise OSError("the game's memory can only be reached on Windows")
         import ctypes
         import ctypes.wintypes as wt
         self.ctypes, self.k32 = ctypes, ctypes.WinDLL("kernel32", use_last_error=True)
