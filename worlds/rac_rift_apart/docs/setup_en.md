@@ -74,6 +74,7 @@ The client log tells you what it is waiting for. Useful commands:
 | `/resync` | Send every checked location to the server again |
 | `/report` | Save a report of what the game side sees (for bug reports and playtests) to Archipelago's `logs` folder |
 | `/shop` | With `shop_checks`: list what buying each of Ms. Zurkon's weapons still for sale sends (also listed each time her shop opens) |
+| `/shop_text on` / `off` | With `shop_checks`, on Windows: her weapon descriptions say what buying each sends (on by default), or go back to the game's own text |
 | `/debug on` | Write every action of the game bridge to rivet_hook's log (`/debug off` stops it) |
 
 ### Things to know

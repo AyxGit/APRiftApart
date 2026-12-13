@@ -17,7 +17,8 @@ For playtests (world 0.3.0): /debug turns the bridge's trace on (every action it
 saves what the bridge sees and reads from the game, with this client's side, to a file in Archipelago's logs folder.
 
 World 0.4.0: with shop_checks the client scouts Ms. Zurkon's locations and tells the game what buying each weapon
-sends (ap_shop_info), and lists what those still for sale send each time her shop opens (and on /shop); with death_link it tags its connection, sends a death when the game's count of them goes up
+sends (ap_shop_info), and lists what those still for sale send each time her shop opens (and on /shop); on
+Windows it also writes it into her weapons' descriptions in the game's memory (vendor_text.py, /shop_text); with death_link it tags its connection, sends a death when the game's count of them goes up
 (ap_status deaths=) and passes deaths from others to the game (ap_kill).
 """
 
@@ -36,6 +37,7 @@ from NetUtils import ClientStatus, NetworkItem
 from .bridge import DEFAULT_PIPE, BridgeError, LuaError, RivetBridge, parse_status
 from .items import GAME_NAME, ITEM_ID_TO_KEY
 from .locations import LOCATION_ID_TO_KEY, LOCATION_KEY_TO_ID, LOCATIONS
+from .vendor_text import ProcessMemory, VendorText, reward_text
 
 PROTOCOL = "4"
 MULTIPLIERS = ("bolt_multiplier", "raritanium_multiplier", "weapon_xp_multiplier", "hero_xp_multiplier")
@@ -101,6 +103,9 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
         if self.ctx.slot_data.get("shop_checks"):
             logger.info(f"Shop checks: {status.get('shop', '0')} of Ms. Zurkon's weapons bought; the game knows what "
                         f"{status.get('shop_info', '0')} of them send")
+            text = self.ctx.vendor_text
+            logger.info("Her weapon descriptions: " + ("off (/shop_text on)" if self.ctx.vendor_text_off else
+                        f"{len(text.mine)} say what they send" + (f" ({text.problem})" if text.problem else "")))
         if self.ctx.slot_data.get("death_link"):
             logger.info(f"DeathLink on: {status.get('deaths', '0')} deaths in this game session"
                         + (f"; a death from {self.ctx.pending_kill} is waiting to be passed on" if self.ctx.pending_kill
@@ -135,6 +140,20 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
             logger.info("This slot has no shop checks.")
             return False
         self.ctx.want_shop_list = True
+        return True
+
+    def _cmd_shop_text(self, setting: str = "") -> bool:
+        """Ms. Zurkon's weapon descriptions say what buying each one sends: /shop_text on or /shop_text off."""
+        if setting.lower() not in ("on", "off"):
+            text = self.ctx.vendor_text
+            state = "off" if self.ctx.vendor_text_off else (
+                f"on, {len(text.mine)} descriptions changed" + (f" ({text.problem})" if text.problem else ""))
+            logger.info(f"Weapon descriptions: {state}. Use /shop_text on or /shop_text off.")
+            return setting == ""
+        self.ctx.vendor_text_off = setting.lower() == "off"
+        self.ctx.vendor_text_next = 0.0
+        if self.ctx.vendor_text_off:
+            logger.info(f"Weapon descriptions: back to the game's own ({self.ctx.vendor_text.restore()} changed back).")
         return True
 
     def _cmd_resync(self) -> bool:
@@ -174,6 +193,11 @@ class RiftApartContext(CommonContext):
         self.shop_info_sent = False
         self.shop_opens: int | None = None    # her shop's open count last seen (None: not looked at yet)
         self.want_shop_list = False
+        self.shop_rewards: dict[str, str] = {}     # location key -> her weapon's description ("Reward: ...")
+        self.vendor_text = VendorText(ProcessMemory)
+        self.vendor_text_off = False
+        self.vendor_text_busy = False
+        self.vendor_text_next = 0.0
 
     # ------------------------------------------------------------------ server
     async def server_auth(self, password_requested: bool = False) -> None:
@@ -193,6 +217,7 @@ class RiftApartContext(CommonContext):
             self.pending_kill = None
             self.want_scout = bool(self.slot_data.get("shop_checks"))
             self.shop_lines = []
+            self.shop_rewards = {}
             self.shop_info_sent = False
             if self.slot_data.get("ratchetra_kit") and self.game_status.get("kit") and \
                     self.slot_data["ratchetra_kit"] != self.game_status["kit"]:
@@ -215,11 +240,10 @@ class RiftApartContext(CommonContext):
                 name = self.item_names.lookup_in_slot(item.item, item.player)
             except KeyError:
                 name = "an item"
-            if item.player == self.slot:
-                text = f"gives you {name}"
-            else:
-                text = f"sends {name} to {self.player_names.get(item.player, item.player)}"
+            receiver = None if item.player == self.slot else str(self.player_names.get(item.player, item.player))
+            text = f"sends {name} to {receiver}" if receiver else f"gives you {name}"
             lines.append([key, text, LOCATIONS[key].planet])
+            self.shop_rewards[key] = reward_text(name, receiver)
         if lines:
             self.shop_lines = sorted(lines, key=lambda line: (LOCATIONS[line[0]].price, line[0]))    # cheapest first
             self.shop_info_sent = False
@@ -465,6 +489,26 @@ class RiftApartContext(CommonContext):
         if self.want_shop_list:
             self.want_shop_list = False
             await self.show_shop_list()
+        await self.update_vendor_text()
+
+    VENDOR_TEXT_EVERY = 10.0         # seconds between looks at her descriptions (a game restart loses them)
+    VENDOR_TEXT_RETRY = 60.0         # after the game's text was not found (a search reads the game's whole memory)
+
+    async def update_vendor_text(self) -> None:
+        """Write what buying each weapon sends into her descriptions, and again after a game restart."""
+        if not self.shop_rewards or self.vendor_text_off or self.vendor_text_busy:
+            return
+        if time.monotonic() < self.vendor_text_next:
+            return
+        self.vendor_text_busy = True
+        try:
+            written = await asyncio.to_thread(self.vendor_text.apply, dict(self.shop_rewards))
+        finally:
+            self.vendor_text_busy = False
+        problem = self.vendor_text.problem
+        self.vendor_text_next = time.monotonic() + (self.VENDOR_TEXT_RETRY if problem else self.VENDOR_TEXT_EVERY)
+        if written:
+            logger.info(f"Ms. Zurkon's descriptions now say what {written} of her weapons send.")
 
     async def show_shop_list(self) -> None:
         if not self.shop_lines:

@@ -82,6 +82,13 @@ def make_context(world, game: Game):
 
     ctx.check_locations = check_locations
     ctx.send_msgs = send_msgs
+    # never the real game's memory in tests (a game may be running on this machine)
+    from worlds.rac_rift_apart.vendor_text import VendorText
+
+    def no_game():
+        raise OSError("no game in tests")
+
+    ctx.vendor_text = VendorText(no_game)
     ctx.network_item = NetworkItem
     return ctx
 
@@ -274,6 +281,17 @@ def test_client_shop_checks_and_deathlink(world) -> None:
         game.lua.execute("AP_BRIDGE.shop_info = {}")
         await ctx.tick()
         assert "shop_info=2" in game.call("ap_status")
+
+        # her weapons' descriptions in the game's text say it too (a stand-in for the game's memory)
+        from test_vendor_text import game as text_memory
+        from worlds.rac_rift_apart.vendor_text import DESCRIPTION_TAGS, VendorText
+        memory = text_memory()
+        ctx.vendor_text, ctx.vendor_text_next = VendorText(lambda: memory), 0.0
+        await ctx.tick()
+        assert set(ctx.vendor_text.mine) == {"vendor:enforcer"}       # Mr. Fungi has no slot in the stand-in
+        assert ctx.shop_rewards["vendor:enforcer"] == "Reward: Hoverboots \u2192 Bob"
+        assert ctx.shop_rewards["vendor:mr_fungi"] == "Reward: Hoverboots (yours)"
+        assert memory.text(0x5000_0123, DESCRIPTION_TAGS["vendor:enforcer"][1]) == "Reward"   # its test slot is short
 
         # buying is a check
         game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN")

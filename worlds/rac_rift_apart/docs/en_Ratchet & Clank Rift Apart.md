@@ -79,9 +79,13 @@ and the Headhunter on Ardolis. Bolts are not part of the logic, so `shop_progres
 says how dear a weapon may be and still hold an item someone needs to finish; dearer ones only hold items nobody
 needs. Raise it if you don't mind gathering Bolts before you can go on. Bolts from other players help pay.
 
-Each time you open her shop, the client's window lists what buying each weapon still for sale (on planets you can
-reach) sends and to whom, cheapest first; `/shop` lists it any time. The game's HUD can't show it: it holds messages
-back while her screen is open.
+Her weapons' descriptions say what buying each one sends: "Reward: Hookshot → Alice", or "Reward: Gold Bolt
+(yours)". On Windows the client writes this into the game's loaded text, in memory only: nothing on disk changes, and
+a game restart brings the game's own text back until the client writes it again (a few seconds after it finds the
+game). A long reward is cut to fit the description's space. `/shop_text off` puts the game's text back.
+
+Each time you open her shop, the client's window also lists what buying each weapon still for sale (on planets you
+can reach) sends, cheapest first; `/shop` lists it any time.
 
 ## DeathLink
 
