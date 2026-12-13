@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("lupa")
 
-from lua_harness import Game, ratchetra_dir  # noqa: E402
+from lua_harness import ROOT, Game, ratchetra_dir  # noqa: E402
 
 RATCHETRA = ratchetra_dir()
 pytestmark = pytest.mark.skipif(RATCHETRA is None, reason="set RATCHETRA_DIR to a RatchetRA checkout")
@@ -623,6 +623,66 @@ def test_her_weapons_for_sale_are_listed() -> None:
     game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN", WeaponConfig=ENFORCER_CONFIG)
     receive(game, "access:ardolis")
     assert shop_lines(game) == ["Shatterbomb: gives you Gold Bolt", "Headhunter: sends Bolts to Bob"]
+
+
+def test_a_weapon_received_before_buying_it_sends_her_check() -> None:
+    # her shop shows a weapon you own with a tick and will not sell it (seen 2026-12-12), so the check is sent for you
+    game = started(Game(RATCHETRA), SHOP)
+    receive(game, "weapon:enforcer", "weapon:burst_pistol")
+    assert set(checks(game)) == {"vendor:enforcer"}
+    assert status(game)["shop"] == "1" and status(game)["shop_owned"] == "1"
+    # buying it later (it cannot be bought, but a stray event) changes nothing
+    game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN", WeaponConfig=ENFORCER_CONFIG)
+    assert status(game)["checked"] == "1"
+
+
+def test_bought_first_then_received_is_one_check() -> None:
+    game = started(Game(RATCHETRA), SHOP)
+    game.fire("PurchaseWeaponEvent", WeaponName="WEAPON_PROTOSHOTGUN", WeaponConfig=ENFORCER_CONFIG)
+    receive(game, "weapon:enforcer")
+    assert checks(game) == ["vendor:enforcer"]
+    assert status(game)["shop_owned"] == "0"
+
+
+def test_a_first_progressive_copy_sends_her_check() -> None:
+    game = started(Game(RATCHETRA), {**PROGRESSIVE, "shop_checks": True})
+    game.weapon_records(enforcer=0)
+    receive(game, "progressive:mr_fungi")
+    assert "vendor:mr_fungi" in checks(game)
+    # the second copy only raises the cap
+    before = status(game)["shop_owned"]
+    receive(game, "progressive:mr_fungi")
+    assert status(game)["shop_owned"] == before
+
+
+def test_received_weapons_without_shop_checks_send_nothing(game: Game) -> None:
+    receive(game, "weapon:enforcer")
+    assert not [k for k in checks(game) if k.startswith("vendor:")]
+
+
+def test_a_weapon_owned_another_way_sends_her_check_after_two_looks() -> None:
+    game = started(Game(RATCHETRA), SHOP)
+    game.lua.execute("RANDO_SHOP.owns = function(key) return HARNESS.owned and HARNESS.owned[key], 'test' end")
+    game.lua.execute("HARNESS.owned = { ['weapon:ricochet'] = true }")
+    game.frame(320)                                           # one look: not yet
+    assert "vendor:ricochet" not in checks(game)
+    game.lua.execute("HARNESS.owned = {}")                    # gone again (a checkpoint load): it starts over
+    game.frame(300)
+    game.lua.execute("HARNESS.owned = { ['weapon:ricochet'] = true }")
+    game.frame(300)
+    assert "vendor:ricochet" not in checks(game)
+    game.frame(300)
+    assert "vendor:ricochet" in checks(game)
+    assert any("you already have the Ricochet - its check is sent" in n for n in game.notices)
+    assert "sent because the weapon was already yours, this session: 1" in game.call("ap_report")
+
+
+def test_the_bridge_knows_every_weapon_she_sells() -> None:
+    import runpy
+    data = runpy.run_path(str(ROOT / "worlds" / "rac_rift_apart" / "data.py"))      # generated, no imports
+    vendor = sorted(key.split(":", 1)[1] for key, info in data["LOCATIONS"].items() if info["kind"] == "vendor")
+    game = Game(RATCHETRA)
+    assert game.eval("table.concat(AP_BRIDGE.VENDOR_WEAPONS, ',')").split(",") == vendor
 
 
 def test_her_shop_opening_is_counted_and_shows_nothing() -> None:

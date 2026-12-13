@@ -101,8 +101,10 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
             logger.info(f"Progressive weapon level caps: {CAPS_HELP.get(caps, caps)}"
                         + (f" ({status['caps_error']})" if status.get("caps_error") else ""))
         if self.ctx.slot_data.get("shop_checks"):
-            logger.info(f"Shop checks: {status.get('shop', '0')} of Ms. Zurkon's weapons bought; the game knows what "
-                        f"{status.get('shop_info', '0')} of them send")
+            owned = status.get("shop_owned", "0")
+            logger.info(f"Shop checks: {status.get('shop', '0')} of Ms. Zurkon's weapons checked"
+                        + (f" ({owned} this session because you had them already)" if owned != "0" else "")
+                        + f"; the game knows what {status.get('shop_info', '0')} of them send")
             text = self.ctx.vendor_text
             logger.info("Her weapon descriptions: " + ("off (/shop_text on)" if self.ctx.vendor_text_off else
                         f"{len(text.mine)} say what they send" + (f" ({text.problem})" if text.problem else "")))

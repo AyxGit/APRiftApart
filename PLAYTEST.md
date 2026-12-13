@@ -85,6 +85,7 @@ own client) or the server's admin tools. Change the YAML to:
 | C1 | Open Ms. Zurkon's shop in the prologue | Her weapon slots are open (Enforcer, Shatterbomb), not closed | |
 | C2 | Select each weapon in her shop | Its description reads `Reward: <item> → <player>` (or `(yours)`). The client's window also lists them each time her shop opens; `/shop` lists them too | |
 | C3 | Buy the Enforcer | You get the Enforcer, `Archipelago: Ms. Zurkon's Enforcer`, and the client sends a check | |
+| C3b | Receive one of her weapons you haven't bought (its item, or a first Progressive copy) | Her shop shows it with a tick, and the client has already sent its check (`/game` counts it) | |
 | C4 | Die (fall off a ledge) | The client says `DeathLink: Sending death to your friends...` once | |
 | C5 | Kill the other DeathLink player | Ratchet dies once, after respawning if he had just died. The client does **not** send that death back | |
 | C6 | `/report` | The `shop checks and DeathLink` section lists the purchase, your deaths and the DeathLink kill | |

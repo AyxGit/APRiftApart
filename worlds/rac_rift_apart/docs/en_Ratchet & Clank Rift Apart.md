@@ -70,9 +70,10 @@ room: the last Progressive item of a weapon then lifts every level left.
 ## Shop checks
 
 With `shop_checks`, Ms. Zurkon sells her own weapons as in the normal game, and buying each one the first time is a
-location. The weapon you buy is yours. It is also still in the item pool, so if its item arrives first you simply
-have it already. With `progressive_weapons`, buying gives the weapon, and its Progressive items still raise its level
-cap.
+location. The weapon you buy is yours. It is also still in the item pool. If it reaches you before you buy it (its
+item, or with `progressive_weapons` its first Progressive copy), her shop shows it owned and won't sell it, so its
+check is sent for you at once, without paying; the same happens, after a few seconds, if you come to own it any
+other way. With `progressive_weapons`, a weapon you buy stays at level 1 until its Progressive items raise the cap.
 
 Each weapon belongs to the visit whose story puts it on sale, for example the Enforcer and Shatterbomb in the prologue
 and the Headhunter on Ardolis. Bolts are not part of the logic, so `shop_progression_max_price` (10,000 by default)

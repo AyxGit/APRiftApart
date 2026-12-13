@@ -224,6 +224,7 @@ function A.deliver(key, from, index)
   end
   if DB.items[key] then
     R.grant(key, false, prefix)
+    A.shop_owned(key, "Archipelago item " .. index)
     return true
   end
   log("RANDO-ERROR item " .. index .. " is unknown to this RatchetRA version: " .. tostring(key))
@@ -495,6 +496,57 @@ function A.on_purchase(fields)
   return 1
 end
 
+-- A weapon of hers that reaches you before you buy it (from Archipelago, a Progressive copy, or any other way): her
+-- shop then shows it owned, with a tick, and will not sell it (seen in the game on 2026-12-12 with the Enforcer), so
+-- its check could never be bought. It is sent for you instead, as RatchetRA pays its own shop bonuses
+-- (12_rando_shop.lua, H.owned_tick): at once for an item the bridge gives, and otherwise once RatchetRA's
+-- RANDO_SHOP.owns has said the weapon is yours in two looks A.OWNED_EVERY frames apart.
+A.VENDOR_WEAPONS = { "blackhole_storm", "bombardier", "buzz_blades", "cold_snap", "drillhound", "enforcer",
+                     "glove_of_doom", "headhunter", "lightning_rod", "mr_fungi", "negatron_collider", "ricochet",
+                     "shatterbomb", "topiary_sprinkler", "void_repulser", "warmonger" }   -- the world's vendor:<weapon>
+A.OWNED_EVERY = 300              -- frames (~5 s)
+A.owned_seen = {}                -- "vendor:<weapon>" -> frame it first read as yours
+A.owned_sent = 0                 -- checks sent this way in this game session (ap_status shop_owned=)
+local SELLS = {}
+for _, w in ipairs(A.VENDOR_WEAPONS) do SELLS["weapon:" .. w] = "vendor:" .. w end
+
+function A.shop_owned(key, how)
+  local lid = SELLS[key]
+  if not (lid and A.shop_on() and A.ready()) then return 0 end
+  local S = R.state
+  S.ap_shop = S.ap_shop or {}
+  if S.ap_shop[lid] then return 0 end
+  S.ap_shop[lid] = true
+  A.owned_seen[lid] = nil
+  A.owned_sent = A.owned_sent + 1
+  R.mark_changed()
+  local label = A.weapon_label(key)
+  A.trace("shop check (owned)", lid, tostring(how))
+  R.history(string.format("the %s is yours before Ms. Zurkon sold it (%s): her check is sent", label, tostring(how)))
+  return 1
+end
+
+function A.owned_pass()
+  local owns = RANDO_SHOP and RANDO_SHOP.owns
+  if not (type(owns) == "function" and A.shop_on() and A.ready()) then return end
+  local S = R.state
+  for _, w in ipairs(A.VENDOR_WEAPONS) do
+    local key, lid = "weapon:" .. w, "vendor:" .. w
+    local ok, own, how = false, false, nil
+    if not (S.ap_shop and S.ap_shop[lid]) then ok, own, how = pcall(owns, key) end
+    if not (ok and own) then
+      A.owned_seen[lid] = nil
+    elseif not A.owned_seen[lid] then
+      A.owned_seen[lid] = A.frames
+    elseif A.frames - A.owned_seen[lid] >= A.OWNED_EVERY then
+      if A.shop_owned(key, how) == 1 then
+        R.say("Ms. Zurkon: you already have the " .. A.weapon_label(key) .. " - its check is sent",
+              { type = "corner", duration = 5 })
+      end
+    end
+  end
+end
+
 -- Her shop opening: the client lists the weapons not bought yet, on planets you can reach (A.vendor_lines), in its
 -- window. Seen in the game (2026-12-12): opening her shop sends UIWeaponVendorStartEvent, UIWeaponVendorOpenEvent,
 -- UIWeaponVendorTabEvent and UIWeaponVendorPurchaseTabOpenEvent, closing it UIWeaponVendorCloseEvent, all without
@@ -573,7 +625,10 @@ function A.receive_progressive(key, prefix, index)
   local n, steps, label = A.copies(w), A.steps(w) or 1, A.weapon_label(w)
   local omega = "omega:" .. w:sub(8)
   local gave = false
-  if n == 1 and w ~= "weapon:burst_pistol" then R.grant(w, false, prefix); gave = true end
+  if n == 1 and w ~= "weapon:burst_pistol" then
+    R.grant(w, false, prefix); gave = true
+    A.shop_owned(w, "Archipelago item " .. index)
+  end
   if n == steps and A.options.omega_weapons ~= false and DB.items[omega] then R.grant(omega, false, prefix); gave = true end
   local cap = A.cap(w)
   R.history(string.format("Archipelago item %d: Progressive %s (%d of %d)", index, label, n, steps))
@@ -725,6 +780,7 @@ function A.tick()
   end
   local ok, err = pcall(A.cap_pass)
   if not ok then A.caps.error = tostring(err) end
+  if A.frames % A.OWNED_EVERY == 0 then pcall(A.owned_pass) end
   if A.frames % A.ECONOMY_EVERY == 0 then
     ok, err = pcall(A.apply_economy)
     if not ok then A.econ.error = tostring(err) end
@@ -754,7 +810,7 @@ end
 
 -- protocol=2;bridge=..;kit=..;release=..;state=..;seed=..;received=..;checked=..;complete=0|1;bolts=..;
 -- restored=0|1;run=..;econ=off|waiting|on|error;caps=off|waiting|on|error;levels=..;debug=on|off;
--- shop=..;shop_info=..;shop_opens=..;deaths=..[;error=..][;econ_error=..][;caps_error=..]
+-- shop=..;shop_owned=..;shop_info=..;shop_opens=..;deaths=..[;error=..][;econ_error=..][;caps_error=..]
 function ap_status()
   local S = R.state
   local fields = {
@@ -775,6 +831,7 @@ function ap_status()
     "levels=" .. tostring(S and count(S.ap_levels) or 0),
     "debug=" .. (A.debug and "on" or "off"),
     "shop=" .. tostring(S and count(S.ap_shop) or 0),
+    "shop_owned=" .. tostring(A.owned_sent),
     "shop_info=" .. tostring(count(A.shop_info)),
     "shop_opens=" .. tostring(A.shop_opens),
     "deaths=" .. tostring(A.dl.deaths),
@@ -1031,6 +1088,11 @@ function ap_report()
     add("  shop checks %s, shop_close_slots %s; bought %s; known for her weapons: %d", A.shop_on() and "on" or "off",
         tostring(R.config and R.config.shop_close_slots), #sorted(S and S.ap_shop) > 0 and
         table.concat(sorted(S and S.ap_shop), ", ") or "none", count(A.shop_info))
+    local owned = {}
+    for lid, frame in pairs(A.owned_seen) do owned[#owned + 1] = lid .. " (frame " .. frame .. ")" end
+    table.sort(owned)
+    add("  sent because the weapon was already yours, this session: %d; read as yours, waiting: %s", A.owned_sent,
+        #owned > 0 and table.concat(owned, ", ") or "none")
     local d = A.dl
     add("  deaths %d; DeathLink kills %d, deaths that followed them %d%s", d.deaths, d.kills, d.absorbed,
         d.error and (", last refusal: " .. d.error) or "")
