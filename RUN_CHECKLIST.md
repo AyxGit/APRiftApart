@@ -20,7 +20,8 @@ cover only the result stated. An open box can mean a live retest is still needed
   Ratchet returned with Find Club Nefarious. Both missions stayed active. See the [visit table](PLAYTEST.md#character-by-story-visit).
 - [x] Repeat on the installed bridge. Native flight from Corson V landed with Rivet and Clank.
   With debug positioning inside the pub, the installed fix moved the closed door to its open
-  target. `/ship` returned to Ratchet in the city cockpit with the Bazaar still active and level bits zero.
+  target. That build of `/ship` returned to Ratchet in the cockpit with the Bazaar still active and
+  level bits zero. The [current shortcuts](#ship-and-landing-recovery) stop at the pad.
 - [x] Compare all 14 starting characters with the [mission catalog](PLAYTEST.md#character-by-story-visit)
   and test each hero request in the Lua harness against the generated AP world.
 - [x] Compare all 14 visits with the live Epic checkpoint catalog and replay 42 landing
@@ -52,6 +53,30 @@ cover only the result stated. An open box can mean a live retest is still needed
 | Return visits | Scarstu, Sargasso and Savali each require their first visit. |
 | Viceron | Its coordinates plus Phantom Dash from Nefarious City and Hurlshot from Torren IV. |
 | Final battle on Corson V | Complete the other 13 visits for the Emperor Nefarious goal. |
+
+## Ship and landing recovery
+
+- [x] Confirm a physical USB DualSense triggers the ship shortcut with L1 + R1 + L2 + R2 + Create.
+- [x] Make both shortcuts stop at the city pad. [Automated tests](tests/test_travel.py) cover a
+  delayed boarding trigger, a fresh jump, a story unlock during the warp and a late client reply.
+  After city completion the shortcut sends no ship activation or boarding signal.
+- [x] Reload the updated scripts on Epic beside the early city ship. The client supplied the scene
+  data and the bridge logged one activation with no automatic boarding. Ratchet's position, the
+  Bazaar objective, one check and five receipts stayed unchanged. No shortcut was pressed in this test.
+- [ ] **Before the city finale**, try `/ship` and the controller shortcut on Epic. Wait at the pad,
+  confirm one visible ship and a closed cockpit, then jump to board, cancel and jump again.
+- [ ] **After the natural ship unlock**, repeat both shortcuts. Confirm one ship, normal boarding
+  and no bridge activation or boarding signals. Repeat after a save reload.
+- [x] Capture a live Sargasso incident with `tools/stuck.py` and read the same reference back.
+  The harness also rejected stale references, movement and ambiguous checkpoint matches.
+- [x] After a full Epic restart, restore the interrupted Sargasso visit despite the city loading first.
+  Recover the city ship when the in-game scan returns no boarding triggers.
+- [x] Verify the [Sargasso checkpoint restart](PLAYTEST.md#resuming-a-first-visit) on Epic. The test
+  supplied the destination during the flight. Recovery then ran automatically, starting 2.11 seconds
+  after touchdown. An enemy attacked and hit Rivet. Deaths, checks and receipts stayed unchanged.
+- [ ] Repeat the Sargasso flight using the controller and native menu throughout. Verify one restart
+  at the opening and working combat. Advance the objective and return again without a correction.
+- [ ] Verify the manual checkpoint restart on Steam.
 
 ## Collectibles and softlocks
 
@@ -87,20 +112,11 @@ cover only the result stated. An open box can mean a live retest is still needed
   Epic recognized 15 mission IDs. A replay with simulated events confirmed 19 story checks across 14 visits.
 - [x] Replay the five independent objectives and six side missions on an isolated server. All 25
   story and side checks agreed across the bridge, client and server with automatic collection disabled.
+- [x] Generate a fresh two-player 0.4.8 seed. Both slots used independent triggers and all 22 changed
+  locations held non-progression items. Epic recognized the six side mission IDs and reported the
+  Bazaar objective sequence. See [story checks](PLAYTEST.md#story-checks).
 - [ ] Use `/story watch` for a full live playthrough. Confirm both Sargasso visits, five early objectives,
   all six side activities and the finale. Investigate any mismatch that persists across scans.
-- [x] Confirm a physical USB DualSense triggers the ship shortcut with L1 + R1 + L2 + R2 + Create.
-- [x] Simulate a late boarding trigger and city completion during a warp. Verify the early ship
-  waits for a jump and the mod leaves the story ship alone.
-- [ ] On Epic, repeat both shortcuts before and after finishing the city. Verify one ship,
-  no automatic entry, and a working jump prompt after canceling and reopening the cockpit.
-- [x] Capture a live Sargasso incident with `tools/stuck.py`. Read the same reference back.
-- [x] Restore the active Sargasso visit after loading through the city. Verify the client can
-  recover the ship when the in-game scan returns no boarding triggers.
-- [x] Verify the automatic [checkpoint restart](PLAYTEST.md#resuming-a-first-visit) on Epic.
-  The timed flight reached the opening with a melee attack, a hit and no additional deaths.
-- [ ] Repeat the full route with the controller on the updated client. Verify normal
-  post-unlock landings and the manual fallback on Steam.
 - [ ] Identify missing bosses and story objectives from `/report` and map them to their visits. See
   [objective tracking](TODO.md#boss-fights-and-story-objectives-about-8-or-dozens).
 - [x] Identify the Glitch message. At 23:50:01 the server awarded Glitch from Corson V's second story mission.
@@ -150,9 +166,13 @@ cover only the result stated. An open box can mean a live retest is still needed
 - [x] Start Sargasso before the city finale and return via `/ship`. Remove its coordinates and select
   its still-visible row. The hub rejected the flight and recovered Ratchet on the city pad with
   the original one check and five receipts. See the [installed bridge test](PLAYTEST.md#installed-bridge-retest-on-epic-december-13).
-- [ ] Repeat after a full game restart.
+- [ ] Repeat the locked Sargasso flight after a full game restart. Confirm the return to the city pad
+  with the same active mission, checks and receipts.
 - [x] Add and remove Box Breaker and Enforcer in the city twice. The native counts returned to
   two general items and zero weapons. The audit was clean and the server gained no vendor checks.
+- [x] [Verify the Enforcer audit after a character change](PLAYTEST.md#inventory-scan-after-a-character-change).
+  Leftover ammo in a confirmed empty slot no longer counts as ownership. Granting the Enforcer
+  produced one live entry and removing it returned the count to zero.
 - [ ] Check the wheel and inventory screens visually after each change.
 - [ ] Confirm the real HUD timing, payout and backup recovery with another player before the group run.
 
