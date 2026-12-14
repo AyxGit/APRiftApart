@@ -38,13 +38,14 @@
 --   * 0.4.6: city ship and pub exit, per-visit hero overrides, Gastropub and Battleplex checks.
 --   * 0.4.7: exact story mission checks and read-only mission queries for /story.
 --   * 0.4.8: independent story milestones and side missions, delayed boarding, /stuck and landing recovery.
+--   * 0.4.9: keep the armor reader and vanity deliveries active when weapon targeting pauses.
 --
 -- The client talks to this file through rivet_hook's pipe bridge ([bridge] enabled = true in rivet.toml) with
 -- script.exec. Every function the client calls starts with ap_ and returns a string.
 
 AP_BRIDGE = AP_BRIDGE or {}
 local A = AP_BRIDGE
-A.VERSION = "0.4.8"
+A.VERSION = "0.4.9"
 A.PROTOCOL = 4
 A.WRITTEN_FOR_KIT = "10.0.39"       -- RatchetRA v0.75
 
@@ -365,6 +366,44 @@ end
 function A.ready()
   local S = R.state
   return RANDO_SEED ~= nil and RANDO_SEED.ap ~= nil and S ~= nil and S.started == true
+end
+
+-- v0.75 pauses direct item messages when no actor answers. The armor
+-- pickup ring and the helper's vanity request use neither actor messages
+-- nor their targets. Keep the pause in place for everything else.
+do
+  local armor, g = RANDO_ARMOR, RANDO_REAL
+  if armor and g then
+    local mailbox, aux_tick = armor.mailbox, g.aux_tick
+    function armor.mailbox()
+      local n = g.native
+      if not (n.soft_off and A.ready()) then return mailbox() end
+      if not n.dead and n.addr and g.native_probe() and n.version >= g.HELPER_V5 then
+        return n.addr
+      end
+    end
+
+    -- Run inside the normal delivery loop, before its borrowed-node fallback.
+    -- Only an exhausted actor list permits this route. A timed-out request,
+    -- an unverified vanity function or a busy mailbox must wait.
+    function g.aux_tick()
+      if aux_tick() then return true end
+      if not (g.native.soft_off and A.ready() and R.restored and g.enabled)
+          or g.busy or g.aux_busy or g.mission_busy then return false end
+      local key = g.pending(false)[1]
+      local item = key and DB.real_items[key]
+      if not (item and item.kind == "armor" and R.state.inventory[key]) then return false end
+      if R.loading or g.frame < (g.settle_until or 0) or not rivet.scene_ready()
+          or not g.game_running() or (rivet.hero() or 0) == 0 or g.native_mode() ~= nil then return true end
+      local addr = armor.mailbox()
+      if not addr or g.u32_at(addr + g.MB.VANITY) ~= 1 then return true end
+      local req = g.u32_at(addr + g.MB.REQ)
+      if req and req == g.u32_at(addr + g.MB.DONE) then
+        g.send_armor(key)
+      end
+      return true
+    end
+  end
 end
 
 -- Hold only the HUD messages while shopping. Item delivery and DeathLink

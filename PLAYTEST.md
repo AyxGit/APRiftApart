@@ -86,7 +86,36 @@ once even when the scan sees no change.
 The experimental Epic helper adds APB1 for the physical `PickupVanity` path. The offline
 game image matched. A simulated pickup withheld only the intended boots and passed other
 armor and other actors through. Altering the callback or its class entry disabled installation.
-The earlier live run used the previous helper. Verify APB1 on a separate test save.
+The earlier live run used the previous helper.
+
+**Fresh Epic profile with APB1**
+
+The guard armed on Scarstu for the current character. The game reported the boots
+unowned and the pickup counter at zero. A local RYNO 8 grant left checks and
+receipts unchanged. Hero Level 2, Enforcer Level 2 and the resulting Blackhole Storm
+shop check brought the totals to 10 checks and 12 receipts before the boots pickup.
+
+| Game log time | Event | Server result |
+|---|---|---|
+| 3027.4 s | APB1 withheld Robot Pirate Boots. The counter moved from zero to one. | One armor check sent 10,000 Bolts to Relay. |
+| 3037.6 s | A1 completed and the story advanced to A2. | Distinct Win 1 sent another 10,000 Bolts to Relay. |
+
+The game still reported no boots after both events. The local slot had 12 checks
+and 12 receipts. Both sends produced separate notifications. The 10.2-second
+gap means the pickup and the mission completion need independent checks.
+
+A2 sent Relay 50 Raritanium for Distinct Win 2 and the counter stayed at one.
+The player confirmed the boots stayed locked. Simulating Relay's Robot Pirate
+Chest check delivered the placed Robot Pirate Boots. The helper confirmed
+ownership one frame after dispatch, disarmed the guard and left local checks
+at 13. Receipts increased from 12 to 13.
+
+Changing the two English Battleplex speech-bubble strings in the shop's text
+table did not change the visible menu, even after reopening it. Both strings
+were restored and verified. A reward preview should distinguish the next new
+win from a challenge-specific armor check.
+
+**Retest steps**
 
 1. Install the matching Epic helper and Lua bridge with the game closed. Use a fresh slot
    with armor and arena checks enabled, and withhold the AP boots.
@@ -113,8 +142,14 @@ Corson V, Scarstu Debris Field and Ardolis. Both flags were restored and read ba
 Both opening objectives remained active. There were 15 checks and 16 receipts throughout.
 This tested the native display. The automatic filter was added afterward.
 
-Repeat with the packaged Epic bridge. Check `/report` for the cockpit filter. Receive
-one missing set of coordinates, close and reopen the menu and confirm only its route
+On the fresh armor run the packaged Epic bridge filtered the list automatically.
+The first Scarstu mission sent Progressive Void Repulser to Relay. Local access
+still contained only the three starting coordinates. After the story broadcast
+the cockpit showed two rows, confirmed on screen and by the player. Corson V
+and Nefarious City shared one row. Scarstu Debris Field and Zurkie's shared the
+other. Savali and Blizar Prime were absent. The slot had 15 checks and 14 receipts.
+
+Next, receive one missing set of coordinates, close and reopen the menu and confirm only its route
 returns. Verify the selected row reaches the intended planet, including after a save
 reload. Test the other planet separately and keep the first city exit available.
 
@@ -172,8 +207,33 @@ Robot Mask in Relay's Carbonox Advanced Chest pod.
 On Epic startup the helper reported APB1 ready and the armor table contained
 24 bundles. The Robot Mask, Robot Pirate Boots and Galactic Ranger Helmet were
 all listed, unowned and unchecked at profile selection. The one opening check
-was the Enforcer shop slot from starting equipment. This is the baseline for
-the next live test. Table registration alone does not establish pickup prevention.
+was the Enforcer shop slot from starting equipment.
+
+**December 13 Epic result**
+
+The physical pod produced one intercepted event for `9827564FE7B8F06F` and
+left the Robot Mask locked. RatchetRA had paused direct item delivery after
+the starting weapons received no response from any target. That also stopped
+the armor reader, even though the helper had recorded event 1. The game still
+had four checks and seven receipts.
+
+Resuming the helper once let the original event go through. The server recorded
+one Robot Mask check and awarded the Galactic Ranger Helmet. The game confirmed
+the helmet on the next frame after dispatch. Both the native inventory and
+the player confirmed the Ranger helmet stayed owned and the mask stayed locked
+after a checkpoint restart. Buying Mr. Fungi sent Relay the Galactic Ranger Chest.
+
+Simulating Relay's Carbonox Advanced Chest check sent the placed Robot Mask.
+Local receipts rose from eight to nine and local checks stayed at six. The
+game confirmed the grant once. The player saw the correct notification and
+kept the mask after another checkpoint restart.
+
+The updated bridge reads armor pickups and delivers armor independently when
+weapon targeting pauses. The regression test exercises the recorded ring entry
+through the stock Lua frame loop with a simulated helper. Repeat the pickup on
+a fresh profile to verify unattended delivery in game.
+
+**Retest steps**
 
 1. Restart the game with the matching Epic helper and bridge. Use a new profile and
    a new room with the mask in another player's world. Leave that location unchecked.

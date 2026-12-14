@@ -1,10 +1,16 @@
 # APRiftApart
 
+**v0.4.9 status — Playable, but possibly unstable.** Back up your saves and use a fresh profile.
+Story events can still send you to a locked planet or grant a gadget early. A full shuffled campaign
+has yet to be verified.
+
+**[Download v0.4.9 for PC](https://github.com/AyxGit/APRiftApart/releases/download/v0.4.9/APRiftApart-0.4.9.zip)** · [Setup guide and example YAML](worlds/rac_rift_apart/docs/setup_en.md)
+
 Play **Ratchet & Clank: Rift Apart** on PC in an [Archipelago](https://archipelago.gg) multiworld.
 A Gold Bolt you find can unlock something in a friend's game. Their next check might send you
 the coordinates for Sargasso. APRiftApart builds on [MegaRay's RatchetRA](https://github.com/ultramegaray0-lgtm/RatchetRA).
 
-**[Setup guide and example YAML](worlds/rac_rift_apart/docs/setup_en.md)** · [Game rules and options](worlds/rac_rift_apart/docs/en_Ratchet%20&%20Clank%20Rift%20Apart.md) · [Releases](https://github.com/AyxGit/APRiftApart/releases)
+[Game rules and options](worlds/rac_rift_apart/docs/en_Ratchet%20&%20Clank%20Rift%20Apart.md) · [All releases](https://github.com/AyxGit/APRiftApart/releases)
 
 ## What changes in a multiworld?
 
@@ -19,17 +25,22 @@ the coordinates for Sargasso. APRiftApart builds on [MegaRay's RatchetRA](https:
 
 ## Before a group run
 
-**0.4.8 is a playtest build** for the Steam and Epic versions of Rift Apart 3.630.1.0.
-Use a matching client, bridge and store helper. Generate a new seed for the independent story checks
-and Robot Disguise armor pods. Older slots keep their original triggers. The
-[physical armor pickup test](PLAYTEST.md#robot-disguise-pickup-test) is still pending on Epic.
+Use the full package for the Steam or Epic version of Rift Apart 3.630.1.0. Install
+[rivet_hook](https://github.com/neptuwunium/rivet_hook/releases) separately. The host and players
+should use the same APWorld. Generate a new room for independent story checks, Robot Disguise
+pods and the smaller **5, 10 or 15 Raritanium** rewards. Existing rooms keep their placements.
+
+On Epic, the [Robot Mask](PLAYTEST.md#robot-disguise-pickup-test) and
+[Robot Pirate Boots](PLAYTEST.md#epic-arena-and-armor) stayed locked until their AP deliveries.
+The first pod payout needed a manual restart of the item reader. The automatic fix has passed
+simulated tests and still needs an in-game retest. Steam can still grant the original armor.
 
 The early ship lets you leave the city before the story unlock. The generator still assumes you
 finish Nefarious City first. On Epic, an experimental cockpit filter hides destinations missing
 their coordinates. Reopen the menu after a delivery. Steam and unrecognized layouts can still
 show locked routes. Story travel can start a flight before the hub sends you back. The
 [first automatic Sargasso trip](PLAYTEST.md#epic-city-finale-and-locked-sargasso) needs another
-live test. Some missions can still give gadgets early, and a full shuffled campaign remains unverified.
+live test.
 
 Keep `require_omniglove` off for a first group run. In the [Epic retest](PLAYTEST.md#epic-mixed-weapon-retest),
 manually triggering removal took away Dash. One Archipelago delivery restored Dash and wall-running.

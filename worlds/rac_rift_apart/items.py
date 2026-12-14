@@ -34,7 +34,10 @@ ITEM_ID_TO_KEY: dict[int, str] = {info.id: info.key for info in ITEMS.values()}
 GATING_GADGETS = {req for loc in (*data.SEGMENTS, *data.LOCATIONS.values()) for req in loc["requires"]
                   if data.ITEMS.get(req, {}).get("category") == "gadget"}
 
-FILLER_KEYS = [key for key, value in data.ITEMS.items() if value["category"] == "filler"]
+# Older rooms can still deliver the original amounts through ITEM_ID_TO_KEY.
+LEGACY_RARITANIUM = {"filler:raritanium:50", "filler:raritanium:150", "filler:raritanium:300"}
+FILLER_KEYS = [key for key, value in data.ITEMS.items()
+               if value["category"] == "filler" and key not in LEGACY_RARITANIUM]
 
 ITEM_GROUPS: dict[str, set[str]] = {
     "Coordinates": {i.name for i in ITEMS.values() if i.category == "coordinates"},
@@ -44,7 +47,7 @@ ITEM_GROUPS: dict[str, set[str]] = {
     "Gadgets": {i.name for i in ITEMS.values() if i.category == "gadget"},
     "Armor": {i.name for i in ITEMS.values() if i.category == "armor"},
     "Bolts": {i.name for i in ITEMS.values() if i.key.startswith("filler:bolts:")},
-    "Raritanium": {i.name for i in ITEMS.values() if i.key.startswith("filler:raritanium:")},
+    "Raritanium": {ITEMS[k].name for k in FILLER_KEYS if k.startswith("filler:raritanium:")},
     "Weapon XP": {i.name for i in ITEMS.values() if i.key.startswith("filler:xp:")},
 }
 

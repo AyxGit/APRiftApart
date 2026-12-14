@@ -64,6 +64,10 @@ FILLER = [
     ("filler:bolts:2500", "2500 Bolts"),
     ("filler:bolts:5000", "5000 Bolts"),
     ("filler:bolts:10000", "10000 Bolts"),
+    ("filler:raritanium:5", "5 Raritanium"),
+    ("filler:raritanium:10", "10 Raritanium"),
+    ("filler:raritanium:15", "15 Raritanium"),
+    # Retain the names and IDs used by rooms generated through 0.4.8.
     ("filler:raritanium:50", "50 Raritanium"),
     ("filler:raritanium:150", "150 Raritanium"),
     ("filler:raritanium:300", "300 Raritanium"),

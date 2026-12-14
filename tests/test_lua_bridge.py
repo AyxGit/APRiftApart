@@ -892,7 +892,7 @@ def test_report_says_what_the_bridge_saw(game: Game) -> None:
     game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=1, CurrentXP=1200)
     receive(game, "access:savali")
     report = game.call("ap_report")
-    assert report.startswith("APRiftApart bridge 0.4.8 (protocol 4)")
+    assert report.startswith("APRiftApart bridge 0.4.9 (protocol 4)")
     assert "state ready, seed " + SEED in report
     assert "WeaponLevelUpEvent: 1 seen (last: CurrentXP=1200, NewLevel=1, PrevLevel=0, WeaponName=WEAPON_ENFORCER)" \
         in report
@@ -1146,6 +1146,19 @@ def test_raritanium_ignores_old_balance_and_a_reported_ap_grant() -> None:
     gain(game, 52, 60)
     gain(game, 53, 61)
     assert status(game)["raritanium"] == "3"
+    assert not checks(game)
+
+
+@pytest.mark.parametrize("amount", [5, 10, 15, 50, 150, 300])
+def test_raritanium_redeems_once_at_the_placed_amount(amount):
+    game = started(Game(RATCHETRA), RARITANIUM)
+    key = f"filler:raritanium:{amount}"
+    receive(game, key)
+    assert game.call("ap_receive", 1, [[key, ""]]) == "1"
+    assert game.eval("#RANDO.state.currency_queue") == 1
+    assert game.eval("RANDO.state.currency_queue[1].count") == amount
+    gain(game, amount, amount)
+    assert status(game)["raritanium"] == "0"
     assert not checks(game)
 
 
@@ -1541,6 +1554,88 @@ def test_robot_disguise_pod_sends_once_and_only_ap_grants_armor(part, bundle, ap
     assert g.eval("RANDO.state.inventory")[key]
     assert g.eval("RANDO.state.real")[key].status == "queued"
     assert status(g)["received"] == "1" and checks(g) == [lid]
+
+
+def paused_armor_game():
+    """Reproduce the Epic pod with an unread event after all actor targets failed."""
+    g = started(Game(RATCHETRA), {**OPTIONS, "robot_disguise": True})
+    g.lua.execute("""
+        local H,G,M = HARNESS,RANDO_REAL,RANDO_ARMOR
+        local addr,bytes = 0x12340000,{}
+        G.native.addr, G.native.seq = addr,303
+        H.requests = 0
+        function H.put(off,hex)
+            for b in hex:gmatch("%x%x") do bytes[off]=b; off=off+1 end
+        end
+        function rivet.read(text,n)
+            local off,out = tonumber(text,16)-addr,{}
+            for i=0,n-1 do out[#out+1]=bytes[off+i] or "00" end
+            return table.concat(out," ")
+        end
+        function rivet.write(text,hex)
+            local off = tonumber(text,16)-addr
+            H.put(off,hex)
+            if off==G.MB.REQ then H.requests=H.requests+1 end
+        end
+        H.put(8,G.le32(7))
+        for _,off in ipairs({G.MB.STATUS,G.MB.VANITY,M.MB.HOOK,M.MB.SEQ}) do H.put(off,G.le32(1)) end
+        H.put(G.MB.REQ,G.le32(303))
+        H.put(G.MB.DONE,G.le32(303))
+        H.put(M.MB.RING+16,M.le64("9827564FE7B8F06F")..G.le32(1)..G.le32(1))
+        for _,mode in ipairs(G.TARGET_MODES) do G.native_target_failed(mode) end
+        assert(G.native.soft_off and not G.native_ready())
+        G.node={kind="node"}
+        G.send=function(item) H.node_item=item end
+    """)
+    return g
+
+
+def test_actor_pause_still_reads_real_armor_ring_and_delivers_vanity_once():
+    g = paused_armor_game()
+    g.frame(60)
+    assert checks(g) == ["source:beginning_armor_head"]
+    assert g.eval("RANDO_ARMOR.last_seq") == 1
+    assert not g.eval("RANDO.state.real['armor:beginning_armor_head']")
+    assert g.h.requests == 0
+    receive(g, "armor:galactic_ranger_head")
+    g.frame(30)
+    assert g.h.requests == 1 and not g.h.node_item
+    assert g.eval("RANDO_REAL.busy.item") == "armor:galactic_ranger_head"
+    assert g.eval("RANDO_REAL.u32_at(RANDO_REAL.native.addr + RANDO_REAL.MB.KIND)") == 6
+    g.lua.execute("""
+        local H,G=HARNESS,RANDO_REAL
+        H.put(G.MB.RESULT,G.le32(11))
+        H.put(G.MB.RET,G.le32(1))
+        H.put(G.MB.DONE,G.le32(304))
+    """)
+    g.frame(60)
+    assert g.eval("RANDO.state.real['armor:galactic_ranger_head'].status") == "confirmed"
+    assert g.h.requests == 1 and checks(g) == ["source:beginning_armor_head"]
+    assert g.eval("RANDO_REAL.native.soft_off and not RANDO_REAL.native_ready()")
+    receive(g, "weapon:enforcer")
+    g.frame(30)
+    assert g.h.node_item == "weapon:enforcer" and g.h.requests == 1
+
+
+@pytest.mark.parametrize("change", [
+    "RANDO_REAL.native.dead=true",
+    "HARNESS.put(8,RANDO_REAL.le32(4))",
+    "HARNESS.put(RANDO_REAL.MB.STATUS,RANDO_REAL.le32(2))",
+    "HARNESS.put(RANDO_REAL.MB.VANITY,RANDO_REAL.le32(0))",
+    "HARNESS.put(RANDO_REAL.MB.DONE,RANDO_REAL.le32(302))",
+    "RANDO_REAL.native.bad={}",  # pause unrelated to target exhaustion
+    "RANDO_REAL.mission_busy=true",
+    "rivet.time_scale=function() return 0 end",
+    "rivet.hero=function() return nil end",
+])
+def test_paused_armor_waits_for_a_safe_delivery(change):
+    g = paused_armor_game()
+    receive(g, "armor:galactic_ranger_head")
+    g.lua.execute(change)
+    g.frame(60)
+    assert g.h.requests == 0 and not g.h.node_item
+    assert g.eval("RANDO.state.real['armor:galactic_ranger_head'].status") == "queued"
+    assert g.eval("RANDO_REAL.native.soft_off")
 
 
 @pytest.mark.parametrize("options", [{}, {"robot_disguise": True, "armor_pods": False}])

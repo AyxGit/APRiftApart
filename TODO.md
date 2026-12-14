@@ -7,12 +7,16 @@ cover the stated implementation or test. Live verification has its own boxes.
 
 Focus on two Epic armor rewards. Local repairs cannot remove an armor piece once the game grants it.
 
-- [ ] [Robot Mask](PLAYTEST.md#robot-disguise-pickup-test) — Open the Nefarious City pod with
-  the mask withheld. Confirm one check, the shuffled reward and a usable exit. Reload and
-  verify the mask is still locked. After AP delivery, equip it and reload again.
-- [ ] [Robot Pirate Boots](PLAYTEST.md#epic-arena-and-armor) — Win A1 with the boots withheld.
-  Confirm one armor check and one distinct win. A replay should duplicate neither. Check the
-  boots stay locked through a reload and remain usable after delivery and another reload.
+- [x] [Robot Mask](PLAYTEST.md#robot-disguise-pickup-test) — Confirm the pod withholds
+  the mask across a checkpoint restart. Verify a single check and the shuffled helmet,
+  then receive the mask from the other slot and keep it across another restart.
+- [ ] Repeat a physical pickup on the updated bridge. The first live pod needed a manual
+  resume after starting weapon retries paused the armor reader.
+- [x] [Robot Pirate Boots](PLAYTEST.md#epic-arena-and-armor) — Win A1 with the boots withheld.
+  Confirm one intercepted pickup, one armor check and one distinct win. Verify A2 starts.
+- [x] Verify the boots stay locked through A2 and that delivery from Relay unlocks
+  them without another check.
+- [ ] Verify the delivered boots survive a reload. Check that replaying A1 duplicates neither reward.
 
 If either original reward leaks through, use `armor_pods: false` when generating the friends' room.
 
@@ -25,6 +29,14 @@ to preview a single change and verify the backup. Repairs cannot rewind missions
 server grant can leave a duplicate when the placed item arrives.
 
 ## Follow-up testing
+
+- [ ] Add a `skip_parade` option. Keep the current skip as the default. With it off,
+  let the prologue reach Nefarious City naturally, keep the Burst Pistol shuffled and
+  start the hub once. Record the first Nefarious fight and other opening objectives
+  before adding checks. Exclude any skipped objectives from generation.
+- [ ] Add optional traps with a configurable share of filler. Keep traps off by default.
+  Try short, reversible effects and defer them during menus, cutscenes, travel and loads.
+  Test that a reconnect cannot trigger a trap twice.
 
 Use the group session to check sends in both directions, reconnects, shop previews and the
 selected goal as they come up. A full practice campaign is optional. Record any missing
@@ -62,7 +74,9 @@ arena unlocks and separate tracking for buying a Raritanium upgrade and receivin
   Reach Scarstu and return as Ratchet with the city story still active.
 - [x] [Hide the extra routes after Scarstu](PLAYTEST.md#epic-cockpit-after-scarstu) in a temporary
   Epic test. Verify the automatic filter and coordinate changes in the Lua harness.
-- [ ] Confirm automatic filtering and a new coordinate delivery on Epic. Check the Steam layout.
+- [x] Confirm automatic filtering after the Epic Scarstu story. With only starting
+  coordinates, the cockpit showed Corson V and Scarstu.
+- [ ] Test a new coordinate delivery on Epic. Check the Steam layout.
 - [x] Change `/ship` and the controller shortcut to stop at the pad. Validate the ship separately
   from the boarding trigger. [Tests](tests/test_travel.py) cover manual boarding before the unlock
   and leaving the story ship alone afterward.

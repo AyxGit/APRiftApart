@@ -26,7 +26,7 @@ Viceron requires its coordinates, Phantom Dash from Nefarious City and the Hurls
 - Or, with `progressive_weapons`, a stack of **Progressive** items per weapon instead of the two above (see below)
 - Gadgets include Box Breaker, Glitch, Omniglove, Hoverboots and optionally Map-O-Matic
 - Up to 24 armor pieces, including the Robot Mask, Robot Disguise Chest and Robot Disguise Boots
-- Bolts and Raritanium, and optionally weapon XP (2000, 5000 or 10000 at a time)
+- Bolts (1,000, 2,500, 5,000 or 10,000), Raritanium (5, 10 or 15) and optional weapon XP (2,000, 5,000 or 10,000)
 
 By default `shuffle_hoverboots` is on and `shuffle_map_o_matic` is off. Turn either off to start
 with that item. The number of random starting weapons is a separate option.

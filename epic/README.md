@@ -28,14 +28,17 @@ The standard AP grant through `rg_vanity` remains available.
 
 The mailbox at `0x174` through `0x17f` holds the APB1 identifier, active hero and pickup counter.
 The bridge records the armor source once per run. A1 completion still records the distinct win.
-Use `/report` to check the guard status and counter. The callback has passed an offline simulation.
-A fresh first win on Epic still needs verification. Existing boots stay owned.
+Use `/report` to check the guard status and counter. On a [fresh Epic win](../PLAYTEST.md#epic-arena-and-armor)
+the counter rose once, the boots stayed locked and both checks reached the server.
+Existing boots stay owned.
 
 For other physical armor pickups, the handler checks the current actor and looks
 up the bundle in the active armor table. Listed pieces use the normal armor event
 ring independently of the Scarstu counter. The AP grant goes directly through
 `rg_vanity`. The native simulation passed for the three Robot Disguise pieces
-and Robot Pirate Chest. The live pocket dimension pickup still needs a retest.
+and Robot Pirate Chest. The [live Robot Mask pickup](../PLAYTEST.md#robot-disguise-pickup-test)
+withheld the mask until AP delivery. The first test needed a manual resume of the
+armor reader after weapon retries paused. The automatic fix still needs a live retest.
 
 ## Checkpoint restart
 

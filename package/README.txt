@@ -1,6 +1,11 @@
 APRiftApart {version}: Ratchet & Clank: Rift Apart for Archipelago
 https://github.com/AyxGit/APRiftApart
 
+Playable, but possibly unstable.
+Back up your saves and use a fresh profile. A full shuffled campaign remains
+unverified. Story events may still grant gadgets early or trigger a locked trip.
+New rooms give 5, 10 or 15 Raritanium per filler reward. Older rooms keep their rewards.
+
 This download holds everything except rivet_hook:
   GAME_FOLDER\           RatchetRA {ratchetra} (MegaRay, MIT) with 08_ap_events.lua and 20_ap_bridge.lua in scripts
   helpers\steam\         RatchetRA's rando_give.dll with AP shop support for Steam

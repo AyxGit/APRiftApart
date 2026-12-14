@@ -1,5 +1,7 @@
 # Ratchet & Clank: Rift Apart Multiworld Setup Guide
 
+**v0.4.9 is playable, but possibly unstable.** Use a fresh profile and keep a backup.
+
 ## What you need
 
 - Ratchet & Clank: Rift Apart on PC, version **3.630.1.0**, from Steam or the Epic Games Store.
@@ -58,6 +60,8 @@ game: "Ratchet & Clank: Rift Apart"
 ```
 
 This example keeps shop checks while preventing the shop from holding progression.
+New rooms award 5, 10 or 15 Raritanium per filler item. Existing rooms keep their original
+amounts. The `bolts_percent` option changes how often non-XP filler gives Bolts instead.
 Set each multiplier to an integer from 1 to 10. A value of 1 keeps the normal rate.
 For progressive leveling, use `progressive_weapons: manual_leveling` and choose a level
 limit such as `weapon_level_checks: up_to_level_3`. Generate a new seed after changing options.
@@ -84,10 +88,10 @@ locations. Punk and Reaver are absent from new seeds because the game treats the
 
 Physical pickup prevention is experimental on Epic. Steam uses the original scripted
 armor handler and inventory polling, so you may also receive the game's own piece.
-With `armor_pods` enabled, the first Battleplex win can give the original Robot Pirate Boots
-alongside the randomized armor reward. The Epic helper includes an experimental guard for this
-pickup. On Scarstu, before AP sends the boots, look for `Scarstu boots guard armed` in `/report`.
-The guard leaves boots you already own alone. It still needs a fresh in-game test.
+On Epic the Robot Mask and Robot Pirate Boots stayed locked until their AP deliveries.
+The first mask test needed a manual resume after weapon retries paused the armor reader.
+The automatic fix still needs live verification. On Scarstu, before AP sends the boots,
+look for `Scarstu boots guard armed` in `/report`. Boots you already own stay unlocked.
 Set `armor_pods: false` before generating to keep normal armor rewards without armor checks.
 You can still use arena checks.
 
@@ -178,7 +182,7 @@ The client log tells you what it is waiting for. Useful commands:
 
 ### Reading story checks
 
-Run `/story` during gameplay with the 0.4.8 bridge and client. New slots show separate totals for
+Run `/story` during gameplay with the 0.4.9 bridge and client. New slots show separate totals for
 19 story checks and six side activities. An early objective can finish while its mission stays active.
 A completed mission counts as
 confirmed when both the local save and AP have its check. `recheck` means the three records

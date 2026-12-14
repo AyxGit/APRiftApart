@@ -15,7 +15,7 @@ from worlds.AutoWorld import call_all
 
 from . import RiftApartTestBase
 from .. import RiftApartWorld, data
-from ..items import GAME_NAME, ITEM_GROUPS
+from ..items import GAME_NAME, ITEM_GROUPS, ITEM_ID_TO_KEY
 
 TRACKER_STEPS = ("generate_early", "create_regions", "create_items", "set_rules", "connect_entrances", "generate_basic")
 
@@ -141,6 +141,23 @@ class TestTrackerHooks(RiftApartTestBase):
 def filler_names(test: RiftApartTestBase) -> list[str]:
     filler = {data.ITEMS[k]["name"] for k in data.ITEMS if data.ITEMS[k]["category"] == "filler"}
     return [item.name for item in test.multiworld.itempool if item.player == test.player and item.name in filler]
+
+
+class TestRaritaniumFiller(RiftApartTestBase):
+    options = {"bolts_percent": 0, "weapon_xp_percent": 0}
+
+    def test_new_rooms_only_generate_small_packs(self) -> None:
+        rewards = {"5 Raritanium", "10 Raritanium", "15 Raritanium"}
+        self.assertEqual(ITEM_GROUPS["Raritanium"], rewards)
+        names = filler_names(self)
+        self.assertTrue(names)
+        self.assertLessEqual(set(names), rewards)
+        self.assertEqual({self.world.get_filler_item_name() for _ in range(100)}, rewards)
+
+    def test_existing_ids_keep_their_original_amounts(self) -> None:
+        for code, amount in [(1379991641, 50), (1379991642, 150), (1379991643, 300)]:
+            self.assertEqual(ITEM_ID_TO_KEY[code], f"filler:raritanium:{amount}")
+            self.assertEqual(self.world.create_item(f"{amount} Raritanium").code, code)
 
 
 class TestNoWeaponXPByDefault(RiftApartTestBase):

@@ -126,7 +126,7 @@ class ExtraStartingCoordinates(Range):
 
 
 class BoltsPercent(Range):
-    """Of the filler items, the share that is Bolts. The rest is Raritanium."""
+    """Share of non-XP filler that gives Bolts. The rest gives 5, 10 or 15 Raritanium."""
     display_name = "Bolts Percent"
     range_start = 0
     range_end = 100

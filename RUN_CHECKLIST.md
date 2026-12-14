@@ -43,6 +43,8 @@ For the shorter first-session checklist, see [First playtest with friends](TODO.
   the real placement twice gave one receipt. The unlock survived a companion reload in the test harness.
 - [x] [Hide Savali and Blizar Prime for one Epic boarding](PLAYTEST.md#epic-cockpit-after-scarstu).
   The other three rows remained. Restoring the flags preserved both objectives and AP counts.
+- [x] Confirm the automatic Epic filter after the first Scarstu mission. With only
+  starting coordinates, both the player and the on-screen list confirmed two rows.
 - [ ] Retest the automatic Epic filter after a coordinate delivery, a reload and a reconnect.
   Check the route selected by controller and mouse. Verify the fallback on Steam.
 - [x] [Finish the city without Sargasso coordinates](PLAYTEST.md#epic-city-finale-and-locked-sargasso).
@@ -176,10 +178,14 @@ For the shorter first-session checklist, see [First playtest with friends](TODO.
 - [x] Simulate the Epic APB1 pickup guard offline and check the installed build against the Epic game files.
 - [x] Confirm Hero Level 4 paid Robot Pirate Chest in the live room. Native ownership
   persisted after a reload and did not check the chest's location.
-- [ ] Verify the [Robot Disguise pods](PLAYTEST.md#robot-disguise-pickup-test) on a new room.
-  The prior room had no mask check, so the equippable mask there cannot verify prevention.
-- [ ] [Verify APB1 on a fresh A1 win](PLAYTEST.md#epic-arena-and-armor). Test AP delivery
-  before A1 and after A1, a loss, a replay and a checkpoint reload.
+- [x] Verify the [Robot Mask](PLAYTEST.md#robot-disguise-pickup-test) on a fresh Epic profile.
+  It stayed locked until the simulated Relay check and survived a checkpoint restart afterward.
+- [ ] Retest the automatic payout with weapon retries paused. Repeat with the Robot Disguise
+  chest and boots and with a delivery before the pickup.
+- [x] [Verify APB1 on a fresh A1 win](PLAYTEST.md#epic-arena-and-armor). The counter rose
+  once, the boots stayed locked and the server accepted both checks.
+- [x] Receive the boots after A2. The helper disarmed and the local check count stayed at 13.
+- [ ] Test AP delivery before A1, a loss with APB1, a replay and a checkpoint reload.
 - [ ] Prevent free story gadgets and other standard pickups. Test Glitch with its AP item withheld, finish
   the required hack, then check inventory after leaving and reloading. Verify that a later AP copy works once.
   Repeat per gadget and for non-shop weapons. Preserve required story abilities.
