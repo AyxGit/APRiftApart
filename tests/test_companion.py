@@ -106,7 +106,8 @@ def test_saves_wait_their_turn(tmp_path: Path) -> None:
     assert path.with_name(path.name + ".bak").is_file()
 
 
-def test_a_damaged_save_falls_back_to_its_backup(tmp_path: Path) -> None:
+@pytest.mark.parametrize("damage", ["truncated", "incomplete_table", "missing"])
+def test_a_damaged_save_falls_back_to_its_backup(tmp_path: Path, damage: str) -> None:
     first = seeded()
     job = companion(first, tmp_path)
     job.step()
@@ -117,13 +118,110 @@ def test_a_damaged_save_falls_back_to_its_backup(tmp_path: Path) -> None:
     job.tick()
     job.step()
     path = next(saves(tmp_path).glob("rando_*.lua"))
-    path.write_text("return { cut off", encoding="utf-8")
+    if damage == "missing":
+        path.unlink()
+    elif damage == "incomplete_table":
+        fingerprint = Status(str(first.eval("rando_bridge_status()"))).fingerprint
+        path.write_text('return {["fingerprint"]="' + fingerprint + '",["run"]=1}', encoding="utf-8")
+    else:
+        path.write_text("return { cut off", encoding="utf-8")
 
     second = seeded()
     logs: list[str] = []
-    companion(second, tmp_path, logs).step()
+    recovered = companion(second, tmp_path, logs)
+    recovered.step()
     assert any("damaged" in line for line in logs)
     assert second.eval(f"RANDO.state.collected['{lid}']") is True
+    backup = Path(str(path) + ".bak")
+    good = backup.read_bytes()
+    recovered.tick()
+    recovered.step()
+    assert backup.read_bytes() == good
+    assert lid in path.read_text(encoding="utf-8")
+    assert recovered.restored_from == str(backup)
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_save_and_restore_utf8_history(tmp_path: Path, split: bool) -> None:
+    game = seeded()
+    job = companion(game, tmp_path)
+    job.step()
+    # Place the first byte of a four-byte code point at the end of RatchetRA's 3000-byte chunk.
+    game.lua.execute('RANDO.state.ap_note = ""; RANDO.mark_changed()')
+    prefix = game.eval("rando_export_chunk(1)").split('["ap_note"]="')[0] + '["ap_note"]="'
+    note = ("a" * (2999 - len(prefix.encode())) if split else "") + "🌌 Café"
+    game.lua.globals().test_note = note
+    game.lua.execute("RANDO.state.ap_note = test_note; RANDO.history('Café')")
+    job.tick()
+    job.step()
+    second = seeded()
+    companion(second, tmp_path).step()
+    assert second.eval("RANDO.state.ap_note") == note
+    assert "Café" in second.eval("table.concat(RANDO.state.history)")
+
+
+def test_recover_older_backup_when_latest_two_are_damaged(tmp_path: Path) -> None:
+    game = seeded()
+    job = companion(game, tmp_path)
+    job.step()
+    for name in ("Sargasso 2", "Savali 1", "Savali 2", "Savali 3"):
+        game.eval(f"RANDO.history('{name}')")
+        job.tick()
+        job.step()
+    path = next(saves(tmp_path).glob("rando_*.lua"))
+    path.write_bytes(b"\xff")
+    Path(str(path) + ".bak").write_text("return { cut off", encoding="utf-8")
+    second = seeded()
+    recovered = companion(second, tmp_path)
+    recovered.step()
+    assert state(second) == "ready"
+    history = second.eval("table.concat(RANDO.state.history)")
+    assert "Savali 1" in history and "Savali 2" not in history
+    recovered.tick()
+    recovered.step()
+    assert "Savali 1" in path.read_text(encoding="utf-8")
+
+
+def test_interrupted_primary_replacement_leaves_readable_saves(tmp_path: Path, monkeypatch) -> None:
+    import os
+
+    game = seeded()
+    job = companion(game, tmp_path)
+    job.step()
+    job.step()
+    path = next(saves(tmp_path).glob("rando_*.lua"))
+    before = path.read_bytes()
+    game.eval("RANDO.history('next update')")
+    job.tick()
+    replace = os.replace
+
+    def interrupted(src, dst):
+        if Path(dst) == path:
+            raise OSError("simulated interrupted replace")
+        replace(src, dst)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", interrupted)
+        with pytest.raises(OSError, match="interrupted replace"):
+            job.step()
+    assert path.read_bytes() == before == Path(str(path) + ".bak").read_bytes()
+    assert not list(path.parent.glob("*.tmp"))
+    job.step()
+    assert "next update" in path.read_text(encoding="utf-8")
+    assert Path(str(path) + ".bak").read_bytes() == before
+
+
+def test_blocked_receipt_survives_restart_without_replaying_currency(tmp_path: Path) -> None:
+    first = seeded()
+    job = companion(first, tmp_path)
+    job.step()
+    first.call("ap_receive", 1, [["filler:bolts:2500", ""], ["unknown", "Bob"]])
+    job.step()
+    second = seeded()
+    companion(second, tmp_path).step()
+    assert second.eval("RANDO.state.ap_received") == 1
+    assert second.call("ap_receive", 1, [["filler:bolts:2500", ""], ["access:savali", "Bob"]]) == "2"
+    assert second.eval("RANDO.state.access.savali and #RANDO.state.currency_queue == 1")
 
 
 def test_a_damaged_save_without_backup_is_not_overwritten(tmp_path: Path) -> None:

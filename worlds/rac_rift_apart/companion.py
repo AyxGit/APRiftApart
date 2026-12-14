@@ -7,8 +7,8 @@ and the companion window is no longer needed.
 
 It does what RandoCompanion.ps1 (RatchetRA v0.75) does for an Archipelago seed, with the same calls and the same files,
 so the two can be swapped: saves go to <game folder>\\rando_companion\\randomizer_saves\\rando_<fingerprint>.lua, the
-previous save is kept as .bak, a New Game keeps the finished run as .run<N>.lua, and a damaged save falls back to its
-.bak. Not needed for Archipelago and left out: the random seed file (the client names the seed) and the
+previous saves are kept as .bak, .bak.2 and .bak.3, and a New Game keeps the finished run as .run<N>.lua.
+Not needed for Archipelago and left out: the random seed file (the client names the seed) and the
 ARSENAL_RESTORED check (the slot's option decides it).
 """
 
@@ -17,11 +17,13 @@ from __future__ import annotations
 import os
 import re
 import sys
+import tempfile
 import time
 from typing import Callable
 
 SAVE_SUBFOLDER = os.path.join("rando_companion", "randomizer_saves")
 SAVE_EVERY_SECONDS = 2.0
+BACKUPS = (".bak", ".bak.2", ".bak.3")
 RUN = re.compile(r'\["run"\]=(\d+)')
 
 
@@ -66,8 +68,50 @@ def run_of(text: str) -> str:
     return ""
 
 
-def usable(text: str) -> bool:
-    return text.startswith("return {") and text.endswith("}")
+# GEN.serialize writes [key]=value entries, including for array indices.
+# Reject partial tables and non-data expressions before importing a disk save.
+_STRING = r'"(?:[^"\\]|\\.)*"'
+_NUMBER = r'-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?'
+_FIELD = re.compile(rf'\[({_STRING}|{_NUMBER})\]=({_STRING}|{_NUMBER}|true|false|\{{)')
+
+
+def save_header(text: str) -> dict[str, str]:
+    """Validate the serialized table and read only its top-level fields."""
+    if not text.startswith("return {"):
+        return {}
+    fields = {}
+    depth, pos = 1, len("return {")
+    while depth and pos < len(text):
+        if text[pos] == "}":
+            depth -= 1
+            pos += 1
+            continue
+        if text[pos - 1] != "{":
+            if text[pos] != ",":
+                return {}
+            pos += 1
+        field = _FIELD.match(text, pos)
+        if not field:
+            return {}
+        if depth == 1:
+            fields[field[1].strip('"')] = field[2]
+        depth += field[2] == "{"
+        pos = field.end()
+    return fields if depth == 0 and pos == len(text) else {}
+
+
+def matches_save(fields: dict[str, str], status: Status) -> bool:
+    return (fields.get("fingerprint") == f'"{status.fingerprint}"'
+            and fields.get("run", "").isdigit()
+            and all(fields.get(k) == "{" for k in ("inventory", "history", "collected")))
+
+
+# Lua slices the export at 3000 *bytes*. Move any leading UTF-8 continuation
+# bytes to the previous chunk before the pipe tries to decode either string.
+_EXPORT = r"""(function(i)
+    local part = rando_export_chunk(i):gsub("^[\128-\191]+", "")
+    return part .. rando_export_chunk(i+1):match("^[\128-\191]*")
+end)(%d)"""
 
 
 def find_game_folder() -> str | None:
@@ -130,8 +174,7 @@ class Companion:
         self.log = log
         self.clock = clock
         self.save_dir: str | None = None
-        self.last_boot = ""
-        self.last_version = -1
+        self.last_save: tuple[str, str, int] | None = None
         self.next_save = 0.0
         self.damaged_warned = False
         self.problem = ""
@@ -154,13 +197,33 @@ class Companion:
 
     @staticmethod
     def read(path: str) -> str:
-        with open(path, encoding="utf-8-sig") as file:
-            return file.read().strip()
+        try:
+            with open(path, encoding="utf-8-sig") as file:
+                return file.read().strip()
+        except UnicodeDecodeError:
+            return ""  # damaged, possibly cut off inside a UTF-8 character
 
     @staticmethod
     def write(path: str, text: str) -> None:
-        with open(path, "w", encoding="utf-8", newline="") as file:
-            file.write(text)
+        temp = tempfile.NamedTemporaryFile(dir=os.path.dirname(path), suffix=".ap.tmp", delete=False)
+        try:
+            with temp:
+                temp.write(text.encode("utf-8"))
+            os.replace(temp.name, path)
+        finally:
+            if os.path.exists(temp.name):
+                os.unlink(temp.name)
+
+    def export(self, status: Status) -> str | None:
+        """Read one stable snapshot for both autosaves and repair backups."""
+        text = "".join(self.evaluate(_EXPORT % i) for i in range(1, status.chunks + 1))
+        again = Status(self.evaluate("rando_bridge_status()"))
+        if vars(again) != vars(status):
+            return None
+        size = len(text.encode("utf-8"))
+        if size != status.length or not matches_save(save_header(text), status):
+            raise CompanionError(f"incomplete or invalid save export ({size} of {status.length} bytes)")
+        return text
 
     # ------------------------------------------------------------------ the job
     def step(self) -> None:
@@ -170,14 +233,15 @@ class Companion:
             return
         if not status.restored:
             self.restore(status)
-            self.last_boot, self.last_version = "", -1
+            self.last_save = None
             return
-        if (status.boot, status.version) == (self.last_boot, self.last_version):
+        identity = status.fingerprint, status.boot, status.version
+        if identity == self.last_save:
             return
         if self.clock() < self.next_save:
             return
         if self.save(status):
-            self.last_boot, self.last_version = status.boot, status.version
+            self.last_save = identity
             self.next_save = self.clock() + SAVE_EVERY_SECONDS
             self.saves += 1
 
@@ -185,53 +249,67 @@ class Companion:
         path = self.path(status)
         if path is None:
             raise CompanionError("the game's folder was not found, so its saved progress cannot be read")
-        if not os.path.isfile(path):
+        candidates = [path + suffix for suffix in ("", *BACKUPS) if os.path.isfile(path + suffix)]
+        if not candidates:
             self.evaluate("rando_mark_restored()")
             self.restored_from = "nothing saved yet"
             self.log(f"No saved progress for this seed yet ({status.fingerprint}): starting fresh.")
             return
-        text, source = self.read(path), path
-        if not usable(text):
-            backup = path + ".bak"
-            text = self.read(backup) if os.path.isfile(backup) else ""
-            if not usable(text):
-                if not self.damaged_warned:
-                    self.damaged_warned = True
-                    self.log(f"ERROR: {path} is damaged and has no usable .bak. Progress is not restored or saved "
-                             f"until that file is fixed or deleted (then restart the client).")
-                raise CompanionError(f"{path} is damaged")
-            self.log(f"WARNING: {path} is damaged - using the previous save {backup}")
-            source = backup
-        answer = self.evaluate(f"tostring(rando_import_state((function() {text} end)()))")
-        if answer == "true":
+        refused = None
+        for source in candidates:
+            text = self.read(source)
+            fields = save_header(text)
+            if source == path and "fingerprint" in fields and fields["fingerprint"] != f'"{status.fingerprint}"':
+                refused = f"{path}.refused-{time.time_ns()}"
+                self.write(refused, text)
+            if not matches_save(fields, status):
+                continue
+            if self.evaluate(f"tostring(rando_import_state((function() {text} end)()))") != "true":
+                continue
+            if source != path:
+                self.log(f"WARNING: {path} is missing or damaged - using the previous save {source}")
+                if refused:
+                    self.log(f"Save for a different seed kept as {refused}.")
             self.restored_from = source
             self.log(f"Restored RatchetRA's progress from {source}.")
             return
-        aside = f"{path}.refused-{time.strftime('%Y%m%d-%H%M%S')}"
-        self.write(aside, text)
+        if refused is None:
+            if not self.damaged_warned:
+                self.damaged_warned = True
+                self.log(f"ERROR: {path} is damaged and has no usable backup. Progress is not restored or saved.")
+            raise CompanionError(f"{path} is damaged")
         self.evaluate("rando_mark_restored()")
         self.restored_from = "refused"
-        self.log(f"The game refused {source} (a different seed?): kept as {aside}, starting fresh.")
+        self.log(f"Save for a different seed refused: kept as {refused}, starting fresh.")
+
+    def rotate_backups(self, path: str, old: str, status: Status) -> None:
+        newest = path + BACKUPS[0]
+        if os.path.isfile(newest) and self.read(newest) == old:
+            return  # retry after a failed replace, keep the other generations
+        for i in range(len(BACKUPS) - 1, 0, -1):
+            source = path + BACKUPS[i - 1]
+            if os.path.isfile(source) and matches_save(save_header(self.read(source)), status):
+                os.replace(source, path + BACKUPS[i])
+        self.write(newest, old)
 
     def save(self, status: Status) -> bool:
         path = self.path(status)
         if path is None:
             raise CompanionError("the game's folder was not found, so progress cannot be saved")
-        text = "".join(self.evaluate(f"rando_export_chunk({i})") for i in range(1, status.chunks + 1))
-        again = Status(self.evaluate("rando_bridge_status()"))
-        if (again.version, again.boot) != (status.version, status.boot):
-            return False                                # changed while reading: the next step saves it
-        if len(text) != status.length or not text.startswith("return {"):
-            raise CompanionError(f"the save was read incompletely ({len(text)} of {status.length} characters)")
-        temporary = path + ".ap.tmp"
-        self.write(temporary, text)
-        if os.path.isfile(path):
-            old = self.read(path)
-            old_run, new_run = run_of(old), run_of(text)
-            if old_run and new_run and old_run != new_run:
+        text = self.export(status)
+        if text is None:
+            return False  # changed while reading, retry on the next step
+        old = self.read(path) if os.path.isfile(path) else ""
+        if old == text:
+            return True
+        # Never rotate a rejected primary over the backup that just rescued it.
+        header = save_header(old)
+        if matches_save(header, status) and (self.last_save is not None or self.restored_from in ("", path)):
+            old_run, new_run = header["run"], run_of(text)
+            if old_run != new_run:
                 kept = os.path.join(os.path.dirname(path), f"rando_{status.fingerprint}.run{old_run}.lua")
                 self.write(kept, old)
                 self.log(f"New Game: run {new_run} of this seed starts; run {old_run} is kept as {kept}.")
-            self.write(path + ".bak", old)
-        os.replace(temporary, path)
+            self.rotate_backups(path, old, status)
+        self.write(path, text)
         return True

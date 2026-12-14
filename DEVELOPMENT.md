@@ -20,6 +20,8 @@ the Steam and Epic DLLs.
 | Path | Contents |
 |---|---|
 | `worlds/rac_rift_apart/` | The Archipelago world (becomes `rac_rift_apart.apworld`), its client and its docs |
+| `worlds/rac_rift_apart/progress.py` | Reconciles local checks with the AP slot, tracks unconfirmed sends and counts confirmed Gold Bolts |
+| `worlds/rac_rift_apart/companion.py` | Validates game exports for autosaves and repair backups, rotates saves and restores progress |
 | `worlds/rac_rift_apart/test/` | Archipelago world tests (logic, pool, options) |
 | `lua/08_ap_events.lua` | Shares the four pickup and purchase event types across scripts during startup |
 | `lua/20_ap_bridge.lua` | The game-side bridge for RatchetRA. Restores the native subscription API after registering listeners |

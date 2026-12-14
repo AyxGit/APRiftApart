@@ -9,6 +9,7 @@ import asyncio
 import importlib
 import os
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -113,17 +114,22 @@ def test_post_phantom_checks_wait_for_received_upgrade_across_reconnect(world):
         try:
             ctx.slot_data["require_omniglove"] = True
             table = world.locations.LOCATION_KEY_TO_ID
-            game.lua.execute('function ap_checks(page) return "3|planet:nefarious_city,goldbolt:03,story2:nefarious_city" end')
-            await ctx.send_checks(3)
+            await ctx.tick()
+            game.frame(5)
+            game.call("rando_mark_restored")
+            game.lua.execute("""
+                RANDO.state.collected = {["planet:nefarious_city"]=true, ["goldbolt:03"]=true,
+                                         ["story2:nefarious_city"]=true}
+            """)
+            await ctx.tick()
             assert ctx.sent_checks == [table["planet:nefarious_city"]]
-            ctx.sent_keys.clear()
-            ctx.checked_total = -1
+            ctx.on_package("Connected", {"slot_data": ctx.slot_data})
             ctx.sent_checks.clear()
-            await ctx.send_checks(3)
+            await ctx.tick()
             assert ctx.sent_checks == [table["planet:nefarious_city"]]
             ctx.items_received.append(ctx.network_item(ids(world, "Omniglove")[0], 40, 2))
-            await ctx.send_checks(3)
-            await ctx.send_checks(3)
+            await ctx.tick()
+            await ctx.tick()
             assert ctx.sent_checks[1:] == [table["goldbolt:03"], table["story2:nefarious_city"]]
         finally:
             await ctx.shutdown()
@@ -240,6 +246,170 @@ def test_robot_disguise_slot_rejects_an_older_bridge_before_seeding(world) -> No
         finally:
             await ctx.shutdown()
 
+    asyncio.run(run())
+
+
+@asynccontextmanager
+async def playing(world, **options):
+    game = Game(RATCHETRA)
+    ctx = make_context(world, game)
+    try:
+        ctx.slot_data.update(options)
+        await ctx.tick()
+        game.frame(5)
+        assert game.call("rando_mark_restored") == "ok"
+        yield ctx, game
+    finally:
+        await ctx.shutdown()
+
+
+def test_unknown_item_id_pauses_at_valid_prefix_and_resumes(world) -> None:
+    async def run():
+        async with playing(world) as (ctx, game):
+            bolts, savali, glitch = ids(world, "2500 Bolts", "Coordinates: Savali", "Glitch")
+            ctx.items_received = [ctx.network_item(i, 123, 2) for i in (bolts, -999, glitch)]
+            for _ in range(2):
+                await ctx.tick()
+                assert game.eval("RANDO.state.ap_received") == 1
+                assert not game.eval("RANDO.state.inventory.glitch")
+                assert "-999" in ctx.delivery_problem
+            ctx.items_received[1] = ctx.network_item(savali, 123, 2)
+            await ctx.tick()
+            assert not ctx.delivery_problem
+            assert game.eval("RANDO.state.ap_received == 3 and #RANDO.state.currency_queue == 1")
+            assert game.eval("RANDO.state.access.savali and RANDO.state.inventory.glitch")
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("change", ["new_game", "same_run_restore", "restart"])
+def test_same_check_count_still_sends_the_new_location(world, change) -> None:
+    async def run():
+        async with playing(world) as (ctx, game):
+            first = game.eval("RANDO.on_gold_bolt('Savali 1')")
+            await ctx.tick()
+            ctx.checked_locations.update(ctx.sent_checks)
+            if change == "new_game":
+                game.eval("RANDO.reset_for_new_game('the prologue started')")
+            elif change == "same_run_restore":
+                game.lua.execute("RANDO.state.collected = {}; RANDO.mark_changed()")
+            else:
+                # Even a restart with a matching run number and revision invalidates the cache.
+                revision = game.eval("RANDO.version")
+                game.lua.execute("RANDO.state.collected = {}; RANDO.boot = 'other'")
+            second = game.eval("RANDO.on_gold_bolt('Sargasso 2')")
+            if change == "restart":
+                game.lua.globals().RANDO.version = revision
+            await ctx.tick()
+            await ctx.tick()
+            assert ctx.sent_checks == [world.locations.LOCATION_KEY_TO_ID[k] for k in (first, second)]
+    asyncio.run(run())
+
+
+def test_client_pauses_with_legacy_bridge_and_retries_after_update(world) -> None:
+    async def run():
+        async with playing(world) as (ctx, game):
+            ctx.items_received = [ctx.network_item(ids(world, "Glitch")[0], 10, 2)]
+            game.lua.execute("""
+                HARNESS.status = ap_status
+                function ap_status() return (HARNESS.status():gsub(";receipt_ack=1", "")) end
+            """)
+            await ctx.tick()
+            assert "matching Lua bridge" in ctx.delivery_problem
+            assert not game.eval("RANDO.state.inventory.glitch")
+            game.lua.execute("ap_status = HARNESS.status")
+            await ctx.tick()
+            assert not ctx.delivery_problem and game.eval("RANDO.state.inventory.glitch")
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("change", ["reconnect", "new_location", "same_count"])
+def test_checks_interrupted_between_pages_are_read_again_before_sending(world, change) -> None:
+    async def run():
+        async with playing(world) as (ctx, game):
+            game.lua.execute('AP_BRIDGE.PAGE = 1; RANDO.state.collected = {["goldbolt:04"]=true, ["goldbolt:10"]=true}')
+            call = ctx.game_call
+
+            async def interrupt(name, *args):
+                if name == "ap_checks" and args[0] == 2:
+                    if change == "reconnect":
+                        ctx.on_package("Connected", {"slot_data": ctx.slot_data})
+                    elif change == "same_count":
+                        game.lua.execute('RANDO.state.collected = {["goldbolt:01"]=true, ["goldbolt:10"]=true}; RANDO.mark_changed()')
+                    else:
+                        game.lua.execute('RANDO.state.collected["goldbolt:01"]=true; RANDO.mark_changed()')
+                return await call(name, *args)
+
+            ctx.game_call = interrupt
+            await ctx.tick()
+            assert not ctx.sent_checks
+            ctx.game_call = call
+            await ctx.tick()
+            table = world.locations.LOCATION_KEY_TO_ID
+            expected = [table["goldbolt:04"], table["goldbolt:10"]]
+            if change == "new_location":
+                expected.insert(0, table["goldbolt:01"])
+            elif change == "same_count":
+                expected[0] = table["goldbolt:01"]
+            assert ctx.sent_checks == expected
+    asyncio.run(run())
+
+
+def test_partial_lua_ack_retries_without_replaying_the_prefix(world) -> None:
+    async def run():
+        async with playing(world) as (ctx, game):
+            items = ids(world, "Coordinates: Savali", "2500 Bolts", "Glitch")
+            ctx.items_received = [ctx.network_item(item, 10, 2) for item in items]
+            game.lua.execute("HARNESS.give = RANDO_REAL.give_currency; RANDO_REAL.give_currency = function() return false end")
+            await ctx.tick()
+            assert "Item 2" in ctx.delivery_problem
+            assert game.eval("RANDO.state.ap_received == 1 and not RANDO.state.inventory.glitch")
+            game.lua.execute("RANDO_REAL.give_currency = HARNESS.give")
+            await ctx.tick()
+            assert game.eval("RANDO.state.ap_received == 3 and RANDO.state.inventory.glitch")
+            assert game.eval("#RANDO.state.currency_queue") == 1
+            assert game.eval("table.concat(RANDO.state.history)").count("received Coordinates: Savali") == 1
+            assert not ctx.delivery_problem
+    asyncio.run(run())
+
+
+def test_gold_bolt_goal_uses_confirmed_slot_checks_across_reconnect(world) -> None:
+    async def run():
+        async with playing(world, goal="gold_bolts", gold_bolts_required=2) as (ctx, game):
+            key = game.eval("RANDO.on_gold_bolt('Sargasso 2')")
+            table = world.locations.LOCATION_KEY_TO_ID
+            ctx.checked_locations.update([table["goldbolt:10"], table["planet:nefarious_city"]])
+            await ctx.tick()
+            assert ctx.sent_checks == [table[key]] and not ctx.finished_game
+            ctx.checked_locations.add(table[key])
+            ctx.on_package("Connected", {"slot_data": ctx.slot_data})
+            for _ in range(2):
+                await ctx.tick()
+            assert ctx.finished_game
+            ctx.on_package("Connected", {"slot_data": ctx.slot_data})
+            await ctx.tick()
+            assert len([m for m in ctx.sent_messages if m.get("cmd") == "StatusUpdate"]) == 1
+            assert ctx.sent_checks == [table[key]]
+    asyncio.run(run())
+
+
+def test_unconfirmed_checks_retry_until_acknowledged(world, monkeypatch) -> None:
+    async def run():
+        from worlds.rac_rift_apart import progress
+        now = [100.0]
+        monkeypatch.setattr(progress, "monotonic", lambda: now[0])
+        async with playing(world) as (ctx, game):
+            key = game.eval("RANDO.on_gold_bolt('Savali 1')")
+            lid = world.locations.LOCATION_KEY_TO_ID[key]
+            await ctx.tick()
+            await ctx.tick()
+            assert ctx.sent_checks == [lid]
+            now[0] += 60
+            await ctx.tick()
+            assert ctx.sent_checks == [lid, lid]
+            ctx.checked_locations.add(lid)
+            now[0] += 60
+            await ctx.tick()
+            assert ctx.sent_checks == [lid, lid]
     asyncio.run(run())
 
 
@@ -423,10 +593,10 @@ def test_client_debug_and_report(world, tmp_path) -> None:
         reports = list(tmp_path.glob("RiftApart_report_*.txt"))
         assert len(reports) == 1
         text = reports[0].read_text(encoding="utf-8")
-        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.9 (protocol 4)")
+        assert text.startswith("Ratchet & Clank: Rift Apart client 0.4.10 (protocol 4)")
         assert "server not connected" in text
         assert "slot options: " in text and "bolt_multiplier=2" in text
-        assert "APRiftApart bridge 0.4.9 (protocol 4)" in text
+        assert "APRiftApart bridge 0.4.10 (protocol 4)" in text
         assert "state waiting" in text
         assert not ctx.want_report
 
@@ -545,11 +715,11 @@ def test_story_watch_is_read_only_and_reports_each_source(world) -> None:
             assert any("planet:nefarious_city AP only" in line and "story2:nefarious_city open (recheck)" in line
                        for line in lines)
             assert any("MIS_SAV_01 unknown" in line for line in lines)
-            assert not ctx.sent_checks and not ctx.goal_sent and game.call("ap_checks", 1) == "0|"
+            assert not ctx.sent_checks and not ctx.finished_game and game.call("ap_checks", 1) == "0|"
             game.fire("MissionCompleteEvent", MissionName="MIS_NEFCITY_01")
             await ctx.tick()
             assert game.h.queries == 15
-            assert set(ctx.sent_checks) == {table["planet:nefarious_city"], table["story2:nefarious_city"]}
+            assert ctx.sent_checks == [table["story2:nefarious_city"]]  # the server already has the first
 
             async def rescan():
                 lines.clear()
@@ -564,7 +734,7 @@ def test_story_watch_is_read_only_and_reports_each_source(world) -> None:
             await rescan()
             assert any("2/19 confirmed complete" in line for line in lines)
             await rescan()
-            assert not lines and len(ctx.sent_checks) == 2 and not ctx.goal_sent
+            assert not lines and len(ctx.sent_checks) == 1 and not ctx.finished_game
             assert commands("/story off") and not ctx.story.target
             assert commands("/story")
             ctx.server_seed_name = "different"

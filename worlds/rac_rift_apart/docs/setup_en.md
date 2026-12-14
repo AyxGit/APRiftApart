@@ -1,6 +1,6 @@
 # Ratchet & Clank: Rift Apart Multiworld Setup Guide
 
-**v0.4.9 is playable, but possibly unstable.** Use a fresh profile and keep a backup.
+**v0.4.10 is playable, but possibly unstable.** Use a fresh profile and keep a backup.
 
 ## What you need
 
@@ -113,9 +113,18 @@ in the Launcher and **Host** the generated zip. Keep the server running.
 3. Before a group session, send a check to another player, receive an item back, then
    reconnect to the same slot. Compare `/game`, `/audit` and the actual inventory.
 
-The client saves RatchetRA's progress itself (from 0.4.1), to the same files RatchetRA's companion uses
-(`rando_companion\randomizer_saves` in the game folder), so you don't need `Start-Companion.bat` any more. If you'd
-rather keep using it, type `/companion off`; don't run both at once.
+The client saves RatchetRA's progress in `rando_companion\randomizer_saves` in the game folder.
+It keeps up to three previous copies (`.bak`, `.bak.2`, `.bak.3`). If the main file is missing or damaged,
+it tries the newest usable copy for that seed first. Use `/companion` to see which file was restored.
+These backups cover randomizer progress only. Keep separate backups of your game saves.
+If you run RatchetRA's `Start-Companion.bat` separately, type `/companion off` first.
+
+Install the client and Lua bridge together. If an item is unknown or the bridge cannot record it,
+delivery pauses at that item and retries in order. Check `/game` for the item number and any version
+warning. Avoid sending a replacement through the server, since the original can still arrive.
+
+The Gold Bolt goal counts distinct checks confirmed by Archipelago for this slot, including checks from
+an earlier run. `/game` shows both the current save's count and the confirmed total for this goal.
 
 ## Travel and recovery
 
@@ -168,7 +177,7 @@ The client log tells you what it is waiting for. Useful commands:
 | `/game` | What the game reports: RatchetRA version, seed, items received, locations checked, and whether the multipliers and progressive weapon caps are active |
 | `/companion on` / `off` | The client saves RatchetRA's progress (on, the default), or leaves it to `Start-Companion.bat` (off); without a setting it says where it saves |
 | `/unsaved` | Start without restoring or saving RatchetRA's progress. Progress is then **not** saved between game sessions |
-| `/resync` | Send every checked location to the server again |
+| `/resync` | Reread this run's checks and retry unconfirmed ones immediately. The client also retries them every 10 seconds. |
 | `/report` | Save a report of what the game side sees (for bug reports and playtests) to Archipelago's `logs` folder |
 | `/stuck [note]` | Save the active mission, checkpoint, position and recent travel locally. Keep the game open and share the printed reference with Codex on this PC. |
 | `/shop` | With `shop_checks`: list what buying each of Ms. Zurkon's weapons still for sale sends (also listed each time her shop opens) |
@@ -182,7 +191,7 @@ The client log tells you what it is waiting for. Useful commands:
 
 ### Reading story checks
 
-Run `/story` during gameplay with the 0.4.9 bridge and client. New slots show separate totals for
+Run `/story` during gameplay with the 0.4.10 bridge and client. New slots show separate totals for
 19 story checks and six side activities. An early objective can finish while its mission stays active.
 A completed mission counts as
 confirmed when both the local save and AP have its check. `recheck` means the three records

@@ -265,6 +265,54 @@ def test_items_are_given_once_in_order(game: Game) -> None:
     assert game.eval("RANDO.state.inventory['weapon:ricochet']") is None
 
 
+def test_rejected_receipt_stops_batch_and_corrected_replay_only_grants_the_suffix(game: Game) -> None:
+    batch = [["filler:bolts:2500", ""], ["unknown", "Bob"], ["glitch", "Bob"]]
+    for _ in range(2):
+        assert game.call("ap_receive", 1, batch) == "1"
+        assert status(game)["received"] == "1"
+        assert not game.eval("RANDO.state.inventory.glitch")
+    assert status(game)["delivery_error"]
+    batch[1][0] = "access:savali"
+    assert game.call("ap_receive", 1, batch) == "3"
+    assert game.eval("RANDO.state.access.savali and RANDO.state.inventory.glitch")
+    assert game.eval("#RANDO.state.currency_queue") == 1
+    assert not status(game).get("delivery_error")
+
+
+def test_failed_currency_queue_is_retryable(game: Game) -> None:
+    game.lua.execute("HARNESS.give = RANDO_REAL.give_currency; RANDO_REAL.give_currency = function() return false end")
+    batch = [["filler:raritanium:25", "Bob"], ["access:savali", ""]]
+    assert game.call("ap_receive", 1, batch) == "0"
+    assert game.eval("#RANDO.state.currency_queue == 0 and #AP_BRIDGE.rari_given == 0")
+    assert not game.eval("RANDO.state.access.savali")
+    game.lua.execute("RANDO_REAL.give_currency = HARNESS.give")
+    for _ in range(2):
+        assert game.call("ap_receive", 1, batch) == "2"
+    assert game.eval("#RANDO.state.currency_queue == 1 and #AP_BRIDGE.rari_given == 1")
+    assert game.eval("RANDO.state.currency_queue[1].why") == "ap:1"
+
+
+@pytest.mark.parametrize("item", ["glitch", "progressive:enforcer"])
+def test_unrecorded_grant_does_not_consume_receipt_or_unlock_a_level(item) -> None:
+    game = progressive_game()
+    game.lua.execute("HARNESS.grant = RANDO.grant; RANDO.grant = function() end")
+    batch = [[item, "Bob"]]
+    assert game.call("ap_receive", 1, batch) == "0"
+    assert game.eval("AP_BRIDGE.copies('weapon:enforcer')") == 0
+    game.lua.execute("RANDO.grant = HARNESS.grant")
+    assert game.call("ap_receive", 1, batch) == "1"
+    assert game.eval("RANDO.state.inventory.glitch or RANDO.state.inventory['weapon:enforcer']")
+
+
+def test_old_run_cannot_accept_a_batch_or_supply_checks(game: Game) -> None:
+    before = status(game)
+    game.eval("RANDO.reset_for_new_game('the prologue started')")
+    args = (before["seed"], int(before["run"]), before["boot"])
+    assert game.call("ap_receive", 1, [["glitch", "Bob"]], *args) == "wait"
+    assert not game.eval("RANDO.state.inventory.glitch")
+    assert game.call("ap_checks", 1, *args) == "wait"
+
+
 def test_items_wait_until_the_save_is_restored() -> None:
     fresh = Game(RATCHETRA)
     fresh.call("ap_set_seed", SEED, OPTIONS)
@@ -892,7 +940,7 @@ def test_report_says_what_the_bridge_saw(game: Game) -> None:
     game.fire("WeaponLevelUpEvent", WeaponName="WEAPON_ENFORCER", PrevLevel=0, NewLevel=1, CurrentXP=1200)
     receive(game, "access:savali")
     report = game.call("ap_report")
-    assert report.startswith("APRiftApart bridge 0.4.9 (protocol 4)")
+    assert report.startswith("APRiftApart bridge 0.4.10 (protocol 4)")
     assert "state ready, seed " + SEED in report
     assert "WeaponLevelUpEvent: 1 seen (last: CurrentXP=1200, NewLevel=1, PrevLevel=0, WeaponName=WEAPON_ENFORCER)" \
         in report

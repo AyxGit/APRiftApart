@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import data
 from .bridge import BridgeError, LuaError
-from .companion import Companion, CompanionError, Status, run_of, usable
+from .companion import Companion, CompanionError, Status, run_of
 from .items import ITEMS, ITEM_ID_TO_KEY
 
 SUPPORTED = {key: info for key, info in ITEMS.items()
@@ -64,8 +64,8 @@ def backup(companion: Companion, state: str) -> tuple[Path, int, int]:
     before = Status(companion.evaluate("rando_bridge_status()"))
     if (before.seed, before.fingerprint, before.boot, before.restored) != (seed, fingerprint, boot, True):
         raise CompanionError("Save changed before export.")
-    text = "".join(companion.evaluate(f"rando_export_chunk({i})") for i in range(1, before.chunks + 1))
-    if not usable(text) or len(text.encode("utf-8")) != before.length or run_of(text) != run:
+    text = companion.export(before)
+    if text is None or run_of(text) != run:
         raise CompanionError("Incomplete save export or wrong run.")
     root = Path(folder) / "repairs"
     root.mkdir(parents=True, exist_ok=True)

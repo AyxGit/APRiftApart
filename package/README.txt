@@ -6,6 +6,15 @@ Back up your saves and use a fresh profile. A full shuffled campaign remains
 unverified. Story events may still grant gadgets early or trigger a locked trip.
 New rooms give 5, 10 or 15 Raritanium per filler reward. Older rooms keep their rewards.
 
+UPGRADING
+  Close the game and the Archipelago client. Run the installer from this ZIP to
+  update the client and Lua bridge together. Existing rooms keep their placements.
+  If delivery pauses, check /game for the item number and any version warning.
+  The client retries automatically. Items skipped by older versions still need
+  review with /audit. Do not send a duplicate reward from the server.
+  The client keeps up to three previous copies of your randomizer progress.
+  Back up your game's own saves separately.
+
 This download holds everything except rivet_hook:
   GAME_FOLDER\           RatchetRA {ratchetra} (MegaRay, MIT) with 08_ap_events.lua and 20_ap_bridge.lua in scripts
   helpers\steam\         RatchetRA's rando_give.dll with AP shop support for Steam

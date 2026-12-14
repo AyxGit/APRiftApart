@@ -45,6 +45,7 @@ from .companion import Companion, CompanionError
 from .items import GAME_NAME, ITEMS, ITEM_ID_TO_KEY
 from .locations import LOCATION_ID_TO_KEY, LOCATION_KEY_TO_ID, LOCATIONS
 from .hero_health import parse_answer, zero_health
+from .progress import ProgressSync
 from .repairs import Repairs, expected_items
 from .ship import ShipShortcut
 from .story import StoryAudit
@@ -111,6 +112,11 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
                     f"seed {status.get('seed') or '-'}, items given {status.get('received')}, "
                     f"locations checked {status.get('checked')} (level-ups {status.get('levels', '0')}), "
                     f"Gold Bolts {status.get('bolts')}")
+        if self.ctx.delivery_problem:
+            logger.warning(self.ctx.delivery_problem)
+        if self.ctx.slot_data.get("goal") == "gold_bolts":
+            logger.info("Gold Bolts confirmed by Archipelago: %d of %d required.",
+                        self.ctx.progress.gold_bolts(self.ctx), self.ctx.slot_data.get("gold_bolts_required", 25))
         if "shuffle" in status:
             logger.info(f"Planet shuffle: {SHUFFLE_HELP.get(status['shuffle'], status['shuffle'])}")
         wanted = {k: self.ctx.slot_data.get(k, 1) for k in MULTIPLIERS if self.ctx.slot_data.get(k, 1) != 1}
@@ -239,10 +245,9 @@ class RiftApartCommandProcessor(ClientCommandProcessor):
         return True
 
     def _cmd_resync(self) -> bool:
-        """Send every checked location to the server again."""
-        self.ctx.sent_keys.clear()
-        self.ctx.checked_total = -1
-        logger.info("Checked locations will be sent again.")
+        """Read this run's checks again and retry any the server hasn't confirmed."""
+        self.ctx.reset_progress()
+        logger.info("Unconfirmed location checks will be retried.")
         return True
 
 
@@ -257,10 +262,7 @@ class RiftApartContext(CommonContext):
         self.game_status: dict[str, str] = {}
         self.last_problem = ""
         self.slot_data: dict[str, Any] = {}
-        self.sent_keys: set[str] = set()
-        self.checked_total = -1
-        self.waiting_for_glove = False
-        self.goal_sent = False
+        self.reset_progress()
         self.hud_messages: list[str] = []
         self.message_seed: str | None = None
         self.announced_sends: set[tuple[int, int]] = set()
@@ -284,7 +286,7 @@ class RiftApartContext(CommonContext):
         self.shop_problem = ""
         self.displayed_shop_checks: set[str] = set()
         self.locked_rows: set[str] = set()
-        self.shop_run: str | None = None
+        self.shop_run: tuple[str, int, str] | None = None
         self.shop_opens: int | None = None    # her shop's open count last seen (None: not looked at yet)
         self.want_shop_list = False
         self.shop_rewards: dict[str, str] = {}     # location key -> her weapon's description ("Reward: ...")
@@ -306,6 +308,11 @@ class RiftApartContext(CommonContext):
         await self.get_username()
         await self.send_connect()
 
+    def reset_progress(self) -> None:
+        # Replacing the object also invalidates any poll still awaiting a reply.
+        self.progress = ProgressSync(logger.info)
+        self.delivery_problem = ""
+
     def on_package(self, cmd: str, args: dict) -> None:
         if cmd == "Connected":
             self.repairs.reset()
@@ -316,10 +323,7 @@ class RiftApartContext(CommonContext):
                 self.message_seed = self.seed_text
             self.slot_data = args.get("slot_data") or {}
             self.options_sent = False
-            self.sent_keys.clear()
-            self.checked_total = -1
-            self.waiting_for_glove = False
-            self.goal_sent = False
+            self.reset_progress()
             self.deaths_seen = None
             self.pending_kill = None
             self.want_scout = bool(self.slot_data.get("shop_checks"))
@@ -385,6 +389,7 @@ class RiftApartContext(CommonContext):
         return ui
 
     async def disconnect(self, allow_autoreconnect: bool = False) -> None:
+        self.reset_progress()
         self.ship_request = None
         self.stuck_request = None
         self.repairs.reset()
@@ -485,6 +490,8 @@ class RiftApartContext(CommonContext):
         state = status.get("state", "")
         if state != "ready" or status.get("seed") != self.seed_text:
             self.repairs.reset()
+            if self.progress.target:
+                self.reset_progress()
         if self.companion_on and (state == "restoring" or (state == "ready" and time.monotonic() >= self.companion_next)):
             self.companion_next = time.monotonic() + COMPANION_SECONDS
             await self.run_companion()
@@ -528,8 +535,12 @@ class RiftApartContext(CommonContext):
                 logger.warning(f"The game refused the multipliers: {econ_error}")
 
         self.tell_shuffle(status.get("shuffle", ""))
-        await self.send_checks(int(status.get("checked", "0")))
-        await self.give_items(int(status.get("received", "0")))
+        progress = self.progress
+        if not await progress.sync(self, status):
+            return
+        await self.give_items(status)
+        if progress is not self.progress or self.seed_text != status["seed"]:
+            return
         await self.repairs.tick(self, status)
         await self.check_goal(status)
         await self.death_link(status)
@@ -636,7 +647,8 @@ class RiftApartContext(CommonContext):
             f"server {'connected' if connected else 'not connected'}; slot made by world "
             f"{self.slot_data.get('world_version', '-')} for RatchetRA kit {self.slot_data.get('ratchetra_kit', '-')}",
             f"items from the server {len(self.items_received)}; locations checked on the server "
-            f"{len(self.checked_locations)} of {len(self.server_locations)}; sent by this client {len(self.sent_keys)}",
+            f"{len(self.checked_locations)} of {len(self.server_locations)}; awaiting confirmation {len(self.progress.pending)}",
+            f"delivery problem: {self.delivery_problem or 'none'}",
             "slot options: " + ", ".join(f"{k}={v}" for k, v in sorted(self.slot_data.items())
                                          if not isinstance(v, (dict, list))),
             "game status: " + ";".join(f"{k}={v}" for k, v in self.game_status.items()),
@@ -656,51 +668,35 @@ class RiftApartContext(CommonContext):
     def wants_economy(self) -> bool:
         return any(self.slot_data.get(k, 1) != 1 for k in MULTIPLIERS)
 
-    async def send_checks(self, total: int) -> None:
-        # A story grant can happen before the native helper gets a turn, or persist if
-        # removal fails. Keep the local pickup and release its check on the real receipt.
-        def has_glove():
-            return any(ITEM_ID_TO_KEY.get(i.item) == "omniglove" for i in self.items_received)
-
-        if total == self.checked_total and not (self.waiting_for_glove and has_glove()):
+    def delivery_status(self, problem: str) -> None:
+        if problem == self.delivery_problem:
             return
-        keys: list[str] = []
-        page = 1
-        while True:
-            count, _, listed = (await self.game_call("ap_checks", page)).partition("|")
-            keys += [k for k in listed.split(",") if k]
-            if not listed or len(keys) >= int(count or 0):
-                break
-            page += 1
-        new = [k for k in keys if k not in self.sent_keys]
-        waiting = False
-        if self.slot_data.get("require_omniglove") and not has_glove():
-            deferred = {"goldbolt:03", "story2:nefarious_city"}.intersection(new)
-            deferred = {k for k in deferred if LOCATION_KEY_TO_ID[k] not in self.checked_locations}
-            if deferred:
-                waiting = True
-                new = [k for k in new if k not in deferred]
-                if not self.waiting_for_glove:
-                    logger.info("Holding the city check until you receive Omniglove from Archipelago.")
-        self.waiting_for_glove = waiting
-        ids = [LOCATION_KEY_TO_ID[k] for k in new if k in LOCATION_KEY_TO_ID]
-        ids = [i for i in ids if i in self.server_locations]
-        if ids:
-            await self.check_locations(ids)
-            logger.info(f"Sent {len(ids)} location check(s).")
-        self.sent_keys.update(new)
-        self.checked_total = total
+        self.delivery_problem = problem
+        if problem:
+            logger.error(problem)
+        else:
+            logger.info("Item delivery resumed.")
 
-    async def give_items(self, given: int) -> None:
-        received = self.items_received
+    async def give_items(self, status: dict[str, str]) -> None:
+        """Only send a contiguous prefix of recognized items for this poll's run."""
+        progress, received = self.progress, self.items_received
+        given = int(status["received"])
+        if progress.target is None:
+            return
+        if given < len(received) and status.get("receipt_ack") != "1":
+            self.delivery_status("Delivery paused. Install the matching Lua bridge to retry rejected items safely.")
+            return
         while given < len(received):
             batch = []
             for index in range(given, min(len(received), given + ITEMS_PER_CALL)):
                 item = received[index]
                 key = ITEM_ID_TO_KEY.get(item.item)
                 if key is None:
-                    logger.error(f"Item {item.item} is not a Rift Apart item; skipping it.")
-                    key = "unknown"
+                    if batch:
+                        break  # deliver the valid prefix first
+                    self.delivery_status(f"Delivery paused at item {index + 1}: unknown ID {item.item}. "
+                                         "Check the installed APWorld version. No later items have been given.")
+                    return
                 if item.location == -2 and item.player == 0:
                     sender = ""  # starting inventory
                 elif item.player == self.slot:
@@ -709,24 +705,38 @@ class RiftApartContext(CommonContext):
                     sender = "Archipelago"
                 else:
                     sender = str(self.player_names.get(item.player, f"Player {item.player}"))
-                batch.append([key, sender, ITEMS[key].name if key in ITEMS else ""])
-            answer = await self.game_call("ap_receive", given + 1, batch)
-            if answer == "wait" or not answer.isdigit() or int(answer) <= given:
+                batch.append([key, sender, ITEMS[key].name])
+            answer = await self.game_call("ap_receive", given + 1, batch, *progress.target)
+            if progress is not self.progress or received is not self.items_received or self.seed_text != status["seed"]:
                 return
-            given = int(answer)
+            if answer == "wait":
+                return
+            if not answer.isdigit() or not given <= int(answer) <= given + len(batch):
+                self.delivery_status(f"Unexpected delivery acknowledgment {answer!r}. Waiting for fresh game status.")
+                return
+            accepted = int(answer)
+            if accepted < given + len(batch):
+                reason = status.get("delivery_error") or f"Item {accepted + 1} ({batch[accepted - given][0]})"
+                self.delivery_status(f"Delivery paused. {reason}. Retrying automatically. Check the bridge and kit.")
+                return
+            given = accepted
+        self.delivery_status("")
 
     async def check_goal(self, status: dict[str, str]) -> None:
-        if self.goal_sent or self.slot_data.get("goal") is None:
+        # CommonClient retains this flag on reconnect and clears it on a slot change.
+        if self.finished_game or self.slot_data.get("goal") is None:
             return
         if self.slot_data["goal"] == "gold_bolts":
-            bolts = sum(1 for k in self.sent_keys if LOCATIONS.get(k) and LOCATIONS[k].kind == "goldbolt")
+            bolts = self.progress.gold_bolts(self)
             done = bolts >= int(self.slot_data.get("gold_bolts_required", 25))
         else:
             done = status.get("complete") == "1"
         if done:
+            progress = self.progress
             await self.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
+            if self.progress is not progress:
+                return
             self.finished_game = True
-            self.goal_sent = True
             logger.info("Goal complete!")
 
     async def death_link(self, status: dict[str, str]) -> None:
@@ -809,12 +819,13 @@ class RiftApartContext(CommonContext):
         if self.locked_rows != locks:
             self.locked_rows = locks
             self.vendor_text_next = 0.0
-        checked = {key for key in self.sent_keys if key.startswith("vendor:")}
+        checked = {LOCATION_ID_TO_KEY[lid] for lid in self.progress.pending
+                   if LOCATION_ID_TO_KEY[lid].startswith("vendor:")}
         # A second client or earlier session may already have sent these checks.
         restored = sorted(key for key in self.shop_rewards if LOCATION_KEY_TO_ID[key] in self.checked_locations)
         checked.update(restored)
-        if status.get("run") != self.shop_run:
-            self.shop_run = status.get("run")
+        if self.progress.target != self.shop_run:
+            self.shop_run = self.progress.target
             self.shop_info_sent = False
         if checked != self.displayed_shop_checks:
             self.displayed_shop_checks = checked
@@ -830,7 +841,6 @@ class RiftApartContext(CommonContext):
         remaining = [line for line in self.shop_lines if line[0] not in checked]
         if self.shop_lines and (not self.shop_info_sent or (remaining and status.get("shop_info") == "0")):
             await self.game_call("ap_shop_info", remaining, restored)
-            self.sent_keys.update(restored)
             self.shop_info_sent = True
         # her shop opened (the HUD cannot show anything over it): the list goes to this window
         opens = int(status.get("shop_opens", "0"))
@@ -891,6 +901,7 @@ async def game_loop(ctx: RiftApartContext) -> None:
         try:
             await ctx.tick()
         except BridgeError as error:
+            ctx.reset_progress()
             ctx.repairs.reset()
             ctx.story.reset()
             if ctx.game_status:

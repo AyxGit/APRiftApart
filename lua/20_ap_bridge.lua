@@ -39,13 +39,14 @@
 --   * 0.4.7: exact story mission checks and read-only mission queries for /story.
 --   * 0.4.8: independent story milestones and side missions, delayed boarding, /stuck and landing recovery.
 --   * 0.4.9: keep the armor reader and vanity deliveries active when weapon targeting pauses.
+--   * 0.4.10: acknowledge only recorded receipts and guard calls against a changed run.
 --
 -- The client talks to this file through rivet_hook's pipe bridge ([bridge] enabled = true in rivet.toml) with
 -- script.exec. Every function the client calls starts with ap_ and returns a string.
 
 AP_BRIDGE = AP_BRIDGE or {}
 local A = AP_BRIDGE
-A.VERSION = "0.4.9"
+A.VERSION = "0.4.10"
 A.PROTOCOL = 4
 A.WRITTEN_FOR_KIT = "10.0.39"       -- RatchetRA v0.75
 
@@ -444,26 +445,31 @@ function A.deliver(key, from, index, name)
   if kind then
     local cur = DB.filler and DB.filler[kind] and DB.filler[kind].item
     local ok = cur and RANDO_REAL and RANDO_REAL.give_currency and RANDO_REAL.give_currency(cur, amount, "ap:" .. index)
-    if ok and kind == "raritanium" then A.rari_given[#A.rari_given + 1] = { amount = amount, frame = A.frames } end
+    if not ok then return false, "currency could not be queued" end
+    if kind == "raritanium" then A.rari_given[#A.rari_given + 1] = { amount = amount, frame = A.frames } end
     local label = (cur and DB.items[cur] and DB.items[cur].name) or kind
-    R.history(string.format("Archipelago item %d: %d %s%s", index, amount, label, ok and "" or " (not given: real items are off)"))
+    R.history(string.format("Archipelago item %d: %d %s", index, amount, label))
     local text = string.format("%d %s", amount, label)
-    if received then received(text, ok and "payout queued" or "delivery unavailable")
-    else R.say(prefix .. text, { type = "corner", duration = 3 }) end
+    if received then pcall(received, text, "payout queued")
+    else pcall(R.say, prefix .. text, { type = "corner", duration = 3 }) end
     return true
   end
-  if type(key) == "string" and key:sub(1, 12) == "progressive:" and A.receive_progressive(key, prefix, index, received) then
-    return true
+  if type(key) == "string" and key:sub(1, 12) == "progressive:" then
+    return A.receive_progressive(key, prefix, index, received)
   end
   if DB.items[key] then
-    R.grant(key, received ~= nil, prefix)
+    -- RatchetRA's grant normally returns nil. Its saved entitlement is what
+    -- allows the native queue to resume after a reload.
+    local item, s = DB.items[key], R.state
+    if R.grant(key, received ~= nil, prefix) == false or
+        not (s.inventory[key] or s.tracked[key] or (item.category == "coordinates" and s.access[item.planet])) then
+      return false, "grant was not recorded"
+    end
     A.shop_owned(key, "Archipelago item " .. index)
     if received then received(DB.items[key].name) end
     return true
   end
-  log("RANDO-ERROR item " .. index .. " is unknown to this RatchetRA version: " .. tostring(key))
-  R.say(prefix .. "an item this RatchetRA version does not know (" .. tostring(key) .. ")", { type = "corner", duration = 5 })
-  return false
+  return false, "unknown to this RatchetRA version"
 end
 
 
@@ -1426,7 +1432,7 @@ log("event callback slots saved", A.shared_events)
 -- a Progressive item arrives (A.deliver)
 function A.receive_progressive(key, prefix, index, received)
   local w = "weapon:" .. key:sub(13)
-  if not DB.items[w] then return false end
+  if not DB.items[w] then return false, "unknown progressive item" end
   local S = R.state
   S.ap_progressive = S.ap_progressive or {}
   S.ap_progressive[tostring(index)] = w
@@ -1434,10 +1440,20 @@ function A.receive_progressive(key, prefix, index, received)
   local omega = "omega:" .. w:sub(8)
   local gave = false
   if n == 1 then
-    R.grant(w, received ~= nil, prefix); gave = true
+    if R.grant(w, received ~= nil, prefix) == false or not S.inventory[w] then
+      S.ap_progressive[tostring(index)] = nil
+      return false, "base grant was not recorded"
+    end
+    gave = true
     A.shop_owned(w, "Archipelago item " .. index)
   end
-  if n == steps and A.options.omega_weapons ~= false and DB.items[omega] then R.grant(omega, received ~= nil, prefix); gave = true end
+  if n == steps and A.options.omega_weapons ~= false and DB.items[omega] then
+    if R.grant(omega, received ~= nil, prefix) == false or not S.inventory[omega] then
+      S.ap_progressive[tostring(index)] = nil
+      return false, "Omega grant was not recorded"
+    end
+    gave = true
+  end
   local cap = A.cap(w)
   R.history(string.format("Archipelago item %d: Progressive %s (%d of %d)", index, label, n, steps))
   if received then
@@ -2937,6 +2953,7 @@ function ap_status()
     "release=" .. tostring(R.RELEASE),
     "state=" .. A.state_name(),
     "seed=" .. tostring(RANDO_SEED and RANDO_SEED.seed or ""),
+    "receipt_ack=1",
     "received=" .. tostring(S and S.ap_received or 0),
     "checked=" .. tostring(S and (count(S.collected) + count(S.ap_levels) + count(S.ap_shop)
                                  + count(S.ap_objective_checks) + count(S.ap_arena_wins)) or 0),
@@ -2944,6 +2961,8 @@ function ap_status()
     "bolts=" .. tostring(S and R.bolts_collected() or 0),
     "restored=" .. (R.restored and "1" or "0"),
     "run=" .. tostring(S and S.run or 0),
+    "boot=" .. tostring(R.boot),
+    "revision=" .. tostring(R.version),
     "econ=" .. A.economy_state(),
     "caps=" .. A.caps_state(),
     "glove=" .. (A.options.require_omniglove == true and "on" or "off"),
@@ -2966,6 +2985,9 @@ function ap_status()
     "raritanium=" .. tostring(S and S.ap_raritanium or 0),
     "shuffle=" .. A.shuffle_state(),
   }
+  if A.delivery_error and A.delivery_error.state == S then
+    fields[#fields + 1] = "delivery_error=" .. A.delivery_error.message
+  end
   if A.gen_error then fields[#fields + 1] = "error=" .. A.gen_error:gsub("[;=]", ",") end
   if A.shop_error then fields[#fields + 1] = "shop_error=" .. A.shop_error end
   if A.lock_error then fields[#fields+1] = "lock_error=" .. tostring(A.lock_error):gsub("[;=\r\n]"," "):sub(1,120) end
@@ -2999,9 +3021,19 @@ function ap_set_seed(text, options)
   return A.state_name()
 end
 
+-- Older protocol-4 callers omit the identity. A current client supplies
+-- the identity from its poll so a queued call cannot cross a New Game.
+local function same_run(seed, run, boot)
+  return seed == nil or (A.state_name() == "ready" and RANDO_SEED.seed == seed
+      and (R.state.run or 0) == run and tostring(R.boot) == boot)
+end
+
 -- the locations checked so far: "<total>|key,key,..." (a page of up to 150 keys, sorted)
 A.PAGE = 150
-function ap_checks(page)
+function ap_checks(page, seed, run, boot, revision)
+  if not same_run(seed, run, boot) then return "wait" end
+  -- A different save can have exactly as many checks as the previous one.
+  if revision and (tonumber(page) or 1) > 1 and tonumber(revision) ~= R.version then return "wait" end
   local S = R.state
   if not (RANDO_SEED and RANDO_SEED.ap and S) then return "0|" end
   local keys = {}
@@ -3082,18 +3114,29 @@ function ap_objectives(page)
 end
 
 -- items: list[i] = { key, sender, optional AP name } is the server's item number first + i - 1 (counting from 1). Items already
--- given are skipped; a gap stops the list. Returns how many items have been given in total.
-function ap_receive(first, list)
+-- given are skipped. A gap or rejection stops the batch at the last accepted receipt.
+function ap_receive(first, list, seed, run, boot)
   local S = R.state
   -- A same-slot reward can arrive before the next game frame. Finish the
   -- purchase before accepting it so the real delivery is never taken away.
-  if A.state_name() ~= "ready" or A.purchases[1] then return "wait" end
+  if A.state_name() ~= "ready" or not same_run(seed, run, boot) or A.purchases[1] then return "wait" end
   S.ap_received = S.ap_received or 0
   first = math.tointeger(first) or 1
   for i, entry in ipairs(list or {}) do
     local index = first + i - 1
     if index == S.ap_received + 1 then
-      A.deliver(entry[1], entry[2], index, entry[3])
+      local accepted, reason = A.deliver(entry[1], entry[2], index, entry[3])
+      if not accepted then
+        local message = ("Item " .. index .. " (" .. tostring(entry[1]) .. "): " .. tostring(reason)):gsub("[;=\r\n]", " ")
+        local previous = A.delivery_error
+        if not previous or previous.state ~= S or previous.message ~= message then
+          A.delivery_error = {state=S, message=message}
+          log("Delivery paused:", message)
+          R.say("Archipelago delivery paused. Check the client.", {type="corner", duration=5})
+        end
+        break
+      end
+      A.delivery_error = nil
       S.ap_received = index
       R.mark_changed()
     elseif index > S.ap_received + 1 then
