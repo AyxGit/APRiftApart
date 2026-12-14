@@ -35,6 +35,56 @@ def game() -> Game:
     return started(Game(RATCHETRA))
 
 
+def test_full_script_set_shares_pickup_and_shop_events(monkeypatch):
+    import lua_harness
+
+    monkeypatch.setattr(lua_harness, "RATCHETRA_SCRIPTS",
+                        lua_harness.RATCHETRA_SCRIPTS + ["16_rando_spawners", "17_rando_omega", "enemy"])
+    g = Game(RATCHETRA)
+    # Even counting ten optional probes missing on Epic, we fit the hook's limit.
+    assert sum(len(handlers) for handlers in g.h.events.values()) <= 64
+    assert g.eval("AP_BRIDGE.shared_events") == 11
+    assert g.eval("rivet.on_event == HARNESS.api and AP_finish_event_setup == nil")
+    for name in ("WeaponAddedEvent", "GadgetItemAddedEvent", "PurchaseWeaponEvent", "VendorPurchaseEvent",
+                 "WeaponXPEvent", "WeaponLevelUpEvent"):
+        assert len(g.h.events[name]) == 1
+    started(g, {**OPTIONS, "shop_checks": True})
+    g.lua.execute("RANDO_OMEGA.refresh = false")
+    before = g.eval("RANDO_REAL.visit_weapons")
+    g.fire("WeaponAddedEvent", WeaponType=1001)
+    assert g.eval("RANDO_REAL.visit_weapons") == before + 1
+    assert g.eval("RANDO_OMEGA.refresh and AP_BRIDGE.weapon_added.type == 1001")
+    g.fire("GadgetItemAddedEvent", InventoryHandle=900, ConfigTypeHash=2983765807)
+    assert g.eval("RANDO.state.gadgets_seen.omniglove and RANDO_OMEGA.inv_handles[900] ~= nil")
+
+
+def test_shared_listener_preserves_order_and_survives_registration_and_consumer_errors():
+    from lua_harness import EVENTS, STAND_IN
+    from lupa.lua54 import LuaRuntime
+
+    lua = LuaRuntime()
+    lua.execute(STAND_IN)
+    lua.execute("""
+        local fail = true
+        rivet.on_event = function(...)
+            if fail then fail = false; error("not ready") end
+            return HARNESS.api(...)
+        end
+    """)
+    lua.execute(EVENTS.read_text(encoding="utf-8"))
+    lua.execute("""
+        local function on(fn) rivet.on_event("WeaponAddedEvent", fn) end
+        assert(not pcall(on, function() error("stale") end))
+        HARNESS.sequence = ""
+        on(function() HARNESS.sequence = "A"; error("one handler failed") end)
+        on(function(ev) HARNESS.sequence = HARNESS.sequence .. ev.fields.WeaponType end)
+        assert(AP_finish_event_setup() == 1)
+        HARNESS.fire("WeaponAddedEvent", {WeaponType=42})
+    """)
+    assert lua.eval("HARNESS.sequence") == "A42"
+    assert lua.eval("#HARNESS.logs") == 1
+
+
 def test_companion_waits_for_the_client() -> None:
     fresh = Game(RATCHETRA)
     fresh.frame(30)
@@ -86,6 +136,21 @@ def test_story_mission_and_collectible_checks(game: Game) -> None:
     assert "planet:sargasso" in keys.split(",")
     assert "spybot:1" in keys.split(",")
     assert int(count) == len(keys.split(","))
+
+
+def test_nefarious_city_factory_spybot_and_out_of_order_gold_bolts(game: Game) -> None:
+    receive(game, "access:nefarious_city", "omniglove")
+    game.fire("GainGoldBoltEvent", BoltName="Nefarious City 1", TotalBolts=1)
+    # The factory sends both callbacks with RynoId zero on Epic.
+    game.fire("RYNOPlayPickedUpEvent", RynoId=0)
+    game.fire("RYNOScriptPickupEvent", RynoId=0)
+    game.fire("GainGoldBoltEvent", BoltName="Nefarious City 3", TotalBolts=2)
+    assert set(checks(game)) == {"goldbolt:01", "goldbolt:02", "spybot:1"}
+    assert game.eval("RANDO.state.collectibles.spybot") == 1
+    game.fire("GainGoldBoltEvent", BoltName="Nefarious City 3", TotalBolts=2)
+    assert status(game)["checked"] == "3"
+    game.fire("GainGoldBoltEvent", BoltName="Nefarious City 2", TotalBolts=3)
+    assert set(checks(game)) == {"goldbolt:01", "goldbolt:02", "goldbolt:03", "spybot:1"}
 
 
 @pytest.mark.parametrize("hub_started", [False, True])
@@ -205,6 +270,54 @@ def test_items_wait_until_the_save_is_restored() -> None:
     fresh.call("ap_set_seed", SEED, OPTIONS)
     fresh.run_until(lambda: status(fresh)["state"] != "generating")
     assert fresh.call("ap_receive", 1, [["access:savali", ""]]) == "wait"
+
+
+def test_identical_short_bolt_sends_queue_separately_in_the_center(game: Game):
+    # Hero Level 5 and the first Ardolis story check both paid Relay 10,000 Bolts.
+    message = "Sent 10000 Bolts to Relay"
+    game.lua.execute("""
+        HARNESS.sends = {}
+        rivet.notify = function(text, opts)
+            if text:match("^Sent ") then
+                table.insert(HARNESS.sends, {text=text, kind=opts.type, duration=opts.duration, at=rivet.time()})
+            end
+        end
+    """)
+    for _ in range(2):
+        assert game.call("ap_say", message) == "ok"
+    game.frame(175)
+    assert len(game.h.sends) == 1
+    game.frame(30)
+    assert len(game.h.sends) == 2
+    for i in (1, 2):
+        entry = game.h.sends[i]
+        assert (entry.text, entry.kind, entry.duration) == (message, "center", 3)
+    assert game.h.sends[2].at >= game.h.sends[1].at + 3
+
+
+def test_center_messages_keep_full_names_and_wait_their_turn(game: Game):
+    game.lua.execute("""
+        HARNESS.hud = {}
+        rivet.notify = function(text, opts)
+            HARNESS.hud[text] = {kind=opts.type, duration=opts.duration}
+        end
+    """)
+    long_send = "Sent Progressive Burst Pistol to A Very Long Player Name"
+    assert game.call("ap_say", long_send) == "ok"
+    assert game.call("ap_receive", 1, [["omniglove", "Relay", "Omniglove"], ["filler:bolts:2500", "Bo", "2500 Bolts"]]) == "2"
+    game.frame(1)
+    assert game.h.hud[long_send].kind == "center" and game.h.hud[long_send].duration == 4
+    game.frame(210)
+    assert game.h.hud["Received Omniglove from Relay"] is None
+    game.frame(60)
+    assert game.h.hud["Received Omniglove from Relay"].kind == "center"
+    game.frame(200)
+    assert game.h.hud["Received 2500 Bolts from Bo"].kind == "corner"
+    location = "Archipelago: Nefarious City First Story Mission"
+    game.lua.globals().RANDO.say(location, game.lua.table_from({"type": "corner", "duration": 3}))
+    assert game.h.hud[location] is None
+    game.frame(200)
+    assert game.h.hud[location].kind == "center"
 
 
 def test_receipt_queue_waits_for_shop_close_and_avoids_echo(game: Game):
@@ -413,6 +526,40 @@ def test_multipliers_come_back_after_a_level_load() -> None:
     assert game.config("AAAA000000000001")["ChallengeBoltMultiplier"] == 4.5   # not 13.5: from the authored value
 
 
+def test_economy_pass_spreads_sixteen_records_over_frames_and_drops_stale_ids():
+    game = started(Game(RATCHETRA), MULTIPLIED)
+    for i in range(16):
+        game.load_config(str(i), "LevelEconomyDataConfig", **ECONOMY)
+    game.lua.execute("AP_BRIDGE.frames = 119")
+    game.frame(1)
+    assert sum(game.config(str(i))["BoltMultiplier"] == 3 for i in range(16)) == 2
+    game.lua.execute("RANDO.loading = true; AP_BRIDGE.apply_economy(); RANDO.loading = false")
+    assert game.eval("AP_BRIDGE.econ.batch") is None
+    game.frame(128)
+    assert all(game.config(str(i))["BoltMultiplier"] == 3 for i in range(16))
+    assert game.eval("AP_BRIDGE.econ.configs") == 16
+
+
+def test_multiplier_timeout_after_native_write_cannot_double_a_rate():
+    game = started(Game(RATCHETRA), MULTIPLIED)
+    ref = "AAAA000000000001"
+    game.load_config(ref, "LevelEconomyDataConfig", **ECONOMY)
+    game.lua.execute("""
+        local set = rivet.config_set
+        rivet.config_set = function(id, field, value)
+            local previous = set(id, field, value)
+            if field == 'BoltMultiplier' then error('ran past the frame budget') end
+            return previous
+        end
+    """)
+    game.frame(120)
+    assert status(game)["econ"] == "error"
+    assert game.config(ref)["BoltMultiplier"] == 3
+    game.frame(120)
+    assert game.config(ref)["BoltMultiplier"] == 3
+    assert status(game)["econ"] == "on"
+
+
 def test_multipliers_off_by_default() -> None:
     game = started(Game(RATCHETRA))
     game.load_config("AAAA000000000001", "LevelEconomyDataConfig", **ECONOMY)
@@ -527,6 +674,102 @@ def test_burst_pistol_already_owned_is_not_queued_again() -> None:
     assert game.eval("RANDO.state.inventory['weapon:burst_pistol']") is True
     assert game.eval("RANDO.state.real['weapon:burst_pistol'].status") == "owned"
     assert game.eval("RANDO.state.real['weapon:burst_pistol'].tries") == 0
+
+
+@pytest.mark.parametrize("rate", [1, 3])
+def test_weapon_economy_while_inventory_is_rebuilding(rate):
+    game = started(Game(RATCHETRA), {**PROGRESSIVE, "weapon_xp_multiplier": rate})
+    original = {**ECONOMY, "WpnXPMultiplier": 10.0, "ChallengeWpnXPMultiplier": 12.5}
+    ref = "AAAA000000000001"
+    game.load_config(ref, "LevelEconomyDataConfig", **original)
+    game.frame(120)
+    assert game.config(ref)["WpnXPMultiplier"] == 10 * rate
+    receive(game, "progressive:burst_pistol", "progressive:enforcer")
+    game.frame(10)
+    assert status(game)["caps"] == "waiting"
+    assert game.config(ref)["WpnXPMultiplier"] == 10 * rate
+    assert game.config(ref)["ChallengeWpnXPMultiplier"] == 12.5 * rate
+    game.load_config(ref, "LevelEconomyDataConfig", **original)
+    game.lua.execute("RANDO.loads_seen=(RANDO.loads_seen or 0)+1")
+    game.frame(120)
+    assert game.config(ref)["WpnXPMultiplier"] == 10 * rate
+    receive(game, "progressive:burst_pistol")
+    game.frame(10)
+    assert game.config(ref)["WpnXPMultiplier"] == 10 * rate
+    assert game.config(ref)["ChallengeWpnXPMultiplier"] == 12.5 * rate
+    game.frame(240)
+    assert game.config(ref)["WpnXPMultiplier"] == 10 * rate
+    game.fire("WeaponLevelUpEvent", WeaponName="BurstPistol", PrevLevel=0, NewLevel=1, CurrentXP=17500)
+    game.frame(10)
+    assert game.config(ref)["WpnXPMultiplier"] == 10 * rate
+    assert game.config(ref)["HeroXPMultiplier"] == original["HeroXPMultiplier"]
+    assert game.config(ref)["BoltMultiplier"] == original["BoltMultiplier"]
+
+
+def ardolis_enforcer_record(monkeypatch):
+    import lua_harness
+
+    monkeypatch.setattr(lua_harness, "RATCHETRA_SCRIPTS", lua_harness.RATCHETRA_SCRIPTS + ["17_rando_omega"])
+    g = progressive_game(records=False)
+    receive(g, "progressive:enforcer", "progressive:enforcer")
+    g.lua.execute("""
+        local H,O=HARNESS,RANDO_OMEGA
+        -- Actual Epic Enforcer through the two ammo fields on Ardolis.
+        H.record = "93e7b93f4512869b01000000ea03133e65d100000000904100009041"..("00"):rep(109)
+        O.inv = {route="type data",hero_owned=true,records={enforcer={id_at=0x10000,class="GameWeaponItem"}}}
+        O.ddl_layout = {live=false,verified=true,omega=184,id=48}
+        RANDO.state.ap_wxp["weapon:enforcer"]={floor=29184,level=2}
+        rivet.read=function(addr,n)
+            local i=(tonumber(addr,16)-0x10000)*2
+            return H.record:sub(i+1,i+n*2)
+        end
+        rivet.write=function(addr,bytes)
+            assert(tonumber(addr,16)==0x10010)
+            H.write=bytes:gsub("%s","")
+            H.record=H.record:sub(1,32)..H.write..H.record:sub(41)
+        end
+    """)
+    return g
+
+
+def test_ardolis_padded_slot_reaches_the_real_omega_xp_writer(monkeypatch):
+    g = ardolis_enforcer_record(monkeypatch)
+    assert g.eval("RANDO_OMEGA.xp_holder('enforcer')") is None
+    assert g.eval("(AP_BRIDGE.read_xp('weapon:enforcer'))") == 53605
+    g.lua.execute("AP_BRIDGE.cap_pass()")
+    assert g.h.write == "00720000"
+    assert g.eval("(AP_BRIDGE.read_xp('weapon:enforcer'))") == 29184
+    assert not checks(g)
+
+
+@pytest.mark.parametrize("change", [
+    "HARNESS.record='00'..HARNESS.record:sub(3)",  # different weapon
+    "HARNESS.record=HARNESS.record:gsub('01000000ea03','02000000ea03')",  # unexpected count
+    "HARNESS.record=HARNESS.record:gsub('ea03133e','9713133e')",  # placeholder 5015 with high bytes
+    "HARNESS.record=HARNESS.record:gsub('ea03133e','97130000')",
+    "HARNESS.record=HARNESS.record:sub(1,36)",
+    "RANDO_OMEGA.inv.hero_owned=false",
+    "RANDO_OMEGA.ddl_layout.verified=false",
+    "RANDO.state.inventory['weapon:enforcer']=nil",
+    "RANDO.loading=true",
+])
+def test_padded_slot_rejects_unverified_or_unowned_record(monkeypatch, change):
+    g = ardolis_enforcer_record(monkeypatch)
+    g.lua.execute(change)
+    assert g.eval("(AP_BRIDGE.read_xp('weapon:enforcer'))") is None
+    g.lua.execute("AP_BRIDGE.cap_pass()")
+    assert g.h.write is None
+
+
+def test_xp_event_only_clamps_the_named_capped_weapon_on_next_frame():
+    game = progressive_game()
+    receive(game, "progressive:burst_pistol", "progressive:enforcer", "progressive:enforcer")
+    game.weapon_records(enforcer=460, burst_pistol=127)
+    game.fire("WeaponXPEvent", WeaponName="ProtoShotgun", Amount=460, CareerAmount=460)
+    game.fire("WeaponXPEvent", WeaponName="BurstPistol", Amount=127, CareerAmount=127)
+    game.frame(1)
+    assert game.xp("burst_pistol") == 0 and game.xp("enforcer") == 460
+    assert not checks(game)
 
 
 def test_capped_weapon_is_locked_at_the_start_of_its_level() -> None:
@@ -879,6 +1122,33 @@ def test_collected_raritanium_sends_a_check_every_25() -> None:
     assert "collected 225 (Archipelago's not counted); checks every 25 up to 100" in game.call("ap_report")
 
 
+def test_epic_raritanium_running_subtotals_only_check_at_real_thresholds() -> None:
+    game = started(Game(RATCHETRA), RARITANIUM)
+    # Live Epic run through Scarstu and the Nefarious City factory. The
+    # subtotal reset several times, independently of TotalRaritanium.
+    for new, total in [(1, 1), (3, 4), (4, 5), (7, 8), (3, 11), (6, 14), (7, 15),
+                       (1, 16), (4, 19), (7, 22), (1, 23), (2, 24), (3, 25), (8, 30), (9, 31), (12, 34)]:
+        if total == 34:
+            receive(game, "filler:raritanium:150")  # Spybot reward, no native gain event
+        gain(game, new, total)
+        assert int(status(game)["raritanium"]) == total
+        assert checks(game) == (["raritanium:25"] if total >= 25 else [])
+    assert '["ap_raritanium_total"]=34' in game.eval("rando_export_chunk(1)")
+    gain(game, 12, 34)
+    assert status(game)["raritanium"] == "34"
+
+
+def test_raritanium_ignores_old_balance_and_a_reported_ap_grant() -> None:
+    game = started(Game(RATCHETRA), RARITANIUM)
+    gain(game, 1, 9)
+    gain(game, 2, 10)
+    receive(game, "filler:raritanium:50")
+    gain(game, 52, 60)
+    gain(game, 53, 61)
+    assert status(game)["raritanium"] == "3"
+    assert not checks(game)
+
+
 def test_raritanium_from_archipelago_is_not_counted() -> None:
     game = started(Game(RATCHETRA), RARITANIUM)
     receive(game, "filler:raritanium:50")
@@ -1206,6 +1476,126 @@ def test_pub_meeting_waits_for_the_scene_then_post_meeting_objective() -> None:
     g.fire("MissionCompleteEvent", MissionName="MIS_ZURK_ARENA_CHALLENGE_A1")
     assert checks(g) == ["objective:scarstu_pub"]
     assert status(g)["checked"] == "1"
+
+
+@pytest.mark.parametrize("arena", [True, False])
+def test_a1_can_check_armor_after_ap_sent_boots_first(arena):
+    g = started(Game(RATCHETRA), {**OPTIONS, "arena_checks": arena})
+    receive(g, "armor:pirate_legs")
+    a1 = "MIS_ZURK_ARENA_CHALLENGE_A1"
+    for state in (1, 2, 1, 3):
+        g.fire("MissionStateChangedEvent", MissionName=a1, MissionState=state)
+    assert checks(g) == []
+    g.fire("MissionStateChangedEvent", MissionName=a1, MissionState=4)
+    g.fire("MissionCompleteEvent", MissionName=a1)
+    assert set(checks(g)) == ({"source:pirate_legs", "arena:1"} if arena else {"source:pirate_legs"})
+    assert status(g)["checked"] == ("2" if arena else "1")
+    assert status(g)["received"] == "1"
+
+
+def test_native_boots_scan_and_a1_are_separate_checks():
+    g = started(Game(RATCHETRA), {**OPTIONS, "arena_checks": True})
+    g.lua.execute("""
+        RANDO.state.armor_baseline = {}
+        rivet.vanity_owns = function(id) return id == RANDO_DATA.items["armor:pirate_legs"].id end
+        for i=300,310 do RANDO_ARMOR.poll(i) end
+    """)
+    assert checks(g) == ["source:pirate_legs"]
+    assert "Robot Pirate Boots observed in game without an AP delivery" in g.call("ap_report")
+    g.fire("MissionCompleteEvent", MissionName="MIS_ZURK_ARENA_CHALLENGE_A1")
+    receive(g, "armor:pirate_legs")
+    g.fire("MissionCompleteEvent", MissionName="MIS_ZURK_ARENA_CHALLENGE_A1")
+    assert set(checks(g)) == {"source:pirate_legs", "arena:1"}
+    assert status(g)["checked"] == "2"
+    assert "Robot Pirate Boots observed in game without an AP delivery" not in g.call("ap_report")
+
+
+@pytest.mark.parametrize("part,bundle", [
+    ("head", "9827564FE7B8F06F"), ("torso", "A518FE7359C380A0"), ("legs", "8FF06EEE40BD44F3"),
+])
+@pytest.mark.parametrize("ap_first", [True, False])
+def test_robot_disguise_pod_sends_once_and_only_ap_grants_armor(part, bundle, ap_first):
+    g = started(Game(RATCHETRA), {**OPTIONS, "robot_disguise": True})
+    key, lid = "armor:beginning_armor_" + part, "source:beginning_armor_" + part
+    assert status(g)["robot_disguise"] == "on"
+    assert g.eval("RANDO_ARMOR.status_text()") == "armor sources 0/24"
+    assert bundle in g.eval("RANDO_ARMOR.desired()").values()
+    if ap_first:
+        receive(g, key)
+        assert not checks(g)
+        assert bundle in g.eval("RANDO_ARMOR.desired()").values()
+        assert "pod checked no, AP received yes, pickup unseen" in g.call("ap_report")
+    event = g.lua.globals().RANDO_ARMOR.on_event
+    event(bundle, 1)
+    event(bundle, 1)
+    assert checks(g) == [lid]
+    if not ap_first:
+        assert bundle in g.eval("RANDO_ARMOR.desired()").values()
+        assert "pod checked yes, AP received no, pickup intercepted" in g.call("ap_report")
+        assert not g.eval("RANDO.state.inventory")[key]
+        assert not g.eval("RANDO.state.real")[key]
+        assert status(g)["received"] == "0"
+        receive(g, key)
+    assert bundle not in g.eval("RANDO_ARMOR.desired()").values()
+    assert "pod checked yes, AP received yes, pickup intercepted" in g.call("ap_report")
+    assert g.eval("RANDO.state.inventory")[key]
+    assert g.eval("RANDO.state.real")[key].status == "queued"
+    assert status(g)["received"] == "1" and checks(g) == [lid]
+
+
+@pytest.mark.parametrize("options", [{}, {"robot_disguise": True, "armor_pods": False}])
+def test_unshuffled_robot_mask_is_left_alone(options):
+    g = started(Game(RATCHETRA), {**OPTIONS, **options})
+    assert status(g)["robot_disguise"] == "off"
+    assert "9827564FE7B8F06F" not in g.eval("RANDO_ARMOR.desired()").values()
+    assert not g.eval("RANDO_SEED.locations['source:beginning_armor_head']")
+    g.lua.execute('RANDO_ARMOR.on_event("9827564FE7B8F06F", 1)')
+    assert not checks(g) and not g.eval("RANDO.state.real['armor:beginning_armor_head']")
+
+
+@pytest.mark.parametrize("ap_first", [True, False])
+def test_every_listed_armor_source_is_independent_of_ownership(ap_first):
+    g = started(Game(RATCHETRA), {**OPTIONS, "robot_disguise": True})
+    armor = g.lua.globals().RANDO_ARMOR
+    keys = list(armor.PIECES.values())
+    assert len(keys) == len(set(keys)) == 24
+    for key in keys:
+        lid = armor.SOURCE_OF[key]
+        bundle = g.eval("RANDO_DATA.items")[key].id
+        assert bundle in armor.desired().values()
+        if ap_first:
+            receive(g, key)
+            assert lid not in checks(g) and bundle in armor.desired().values()
+        armor.on_event(bundle, 1)
+        armor.on_event(bundle, 1)
+        assert checks(g).count(lid) == 1
+        if not ap_first:
+            assert not g.eval("RANDO.state.real")[key]
+            assert bundle in armor.desired().values()
+            receive(g, key)
+        assert bundle not in armor.desired().values()
+        assert g.eval("RANDO.state.inventory")[key]
+    assert len(checks(g)) == 24
+    assert status(g)["received"] == "24"
+
+
+def test_robot_mask_ownership_fallback_reports_the_leak_without_refunding_it():
+    g = started(Game(RATCHETRA), {**OPTIONS, "robot_disguise": True})
+    g.lua.execute("""
+        RANDO.state.armor_baseline = {}
+        rivet.vanity_owns = function(id) return id == "9827564FE7B8F06F" end
+        for i=300,310 do RANDO_ARMOR.poll(i) end
+        RANDO_ARMOR.on_event("9827564FE7B8F06F", 1)
+    """)
+    assert checks(g) == ["source:beginning_armor_head"]
+    assert not g.eval("RANDO.state.real['armor:beginning_armor_head']")
+    assert "Robot Mask - pod checked yes, AP received no, pickup inventory poll" in g.call("ap_report")
+
+
+def test_a1_has_no_armor_location_when_armor_is_disabled():
+    g = started(Game(RATCHETRA), {**OPTIONS, "armor_pods": False, "arena_checks": True})
+    g.fire("MissionCompleteEvent", MissionName="MIS_ZURK_ARENA_CHALLENGE_A1")
+    assert checks(g) == ["arena:1"]
 
 
 def test_battleplex_only_distinct_completed_challenges_survive_reload() -> None:

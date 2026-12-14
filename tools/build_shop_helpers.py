@@ -10,6 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SHOP = ROOT / "native" / "ap_shop.h"
 CHECKPOINT = ROOT / "native" / "ap_checkpoint.h"
+ARENA = ROOT / "native" / "ap_arena.h"
 STOCK = {
     "epic": "ad629fa93044af11b309d066d6a769142c992533204cc15934bbdcd99fd2604f",
     "steam": "8055703e7dd7f48e16aa5a081d6795c15d515a52802bd0d70aafe88b54640744",
@@ -27,6 +28,13 @@ def extend(source: str, store: str) -> str:
         if source.count(anchor) != 1:
             raise ValueError(f"Expected the v0.75 platform layer, missing unique {anchor}")
         source = source.replace(anchor, anchor + extra)
+    if epic:
+        state = "static rg_state g_state;"
+        installed = "RG_ARMOR_HOOK_ON : RG_ARMOR_HOOK_OFF;"
+        if source.count(state) != 1 or source.count(installed) != 1:
+            raise ValueError("Expected the v0.75 armor installation pass")
+        source = source.replace(state, state + '\n#define AP_ARENA_EPIC\n#include "ap_arena.h"')
+        source = source.replace(installed, installed + "\n\t\tap_arena_init(&g_state);")
     return source
 
 
@@ -43,6 +51,7 @@ def build(src: Path, llvm: Path, out: Path) -> None:
         (wd / "out").mkdir()
         shutil.copy2(SHOP, wd)
         shutil.copy2(CHECKPOINT, wd)
+        shutil.copy2(ARENA, wd)
         for lib in ("kernel32", "ntdll"):
             subprocess.run([tool("llvm-dlltool"), "-m", "i386:x86-64", "-d", src / f"{lib}.def",
                             "-l", f"out/{lib}.lib"], cwd=wd, check=True)

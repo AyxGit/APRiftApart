@@ -40,12 +40,12 @@ from CommonClient import (ClientCommandProcessor, CommonContext, get_base_parser
                           server_loop)
 from NetUtils import ClientStatus, NetworkItem
 
-from .bridge import DEFAULT_PIPE, BridgeError, LuaError, RivetBridge, parse_status
+from .bridge import DEFAULT_PIPE, BridgeError, LuaError, RivetBridge, parse_status, read_report
 from .companion import Companion, CompanionError
 from .items import GAME_NAME, ITEMS, ITEM_ID_TO_KEY
 from .locations import LOCATION_ID_TO_KEY, LOCATION_KEY_TO_ID, LOCATIONS
 from .hero_health import parse_answer, zero_health
-from .repairs import Repairs
+from .repairs import Repairs, expected_items
 from .ship import ShipShortcut
 from .story import StoryAudit
 from .vendor_text import ProcessMemory, VendorText, lock_labels, reward_text
@@ -259,6 +259,7 @@ class RiftApartContext(CommonContext):
         self.slot_data: dict[str, Any] = {}
         self.sent_keys: set[str] = set()
         self.checked_total = -1
+        self.waiting_for_glove = False
         self.goal_sent = False
         self.hud_messages: list[str] = []
         self.message_seed: str | None = None
@@ -317,6 +318,7 @@ class RiftApartContext(CommonContext):
             self.options_sent = False
             self.sent_keys.clear()
             self.checked_total = -1
+            self.waiting_for_glove = False
             self.goal_sent = False
             self.deaths_seen = None
             self.pending_kill = None
@@ -440,11 +442,25 @@ class RiftApartContext(CommonContext):
             self.problem(f"The game's bridge speaks protocol {status.get('protocol')}, this client {PROTOCOL}: "
                          f"install the matching lua/20_ap_bridge.lua.")
             return
+        if self.slot_data.get("robot_disguise"):
+            if "robot_disguise" not in status:
+                self.problem("This slot needs the matching Lua bridge with Robot Disguise armor support.")
+                return
+            if (status.get("state") == "ready" and status.get("seed") == self.seed_text
+                    and status["robot_disguise"] != "on"):
+                self.problem("Robot Disguise armor checks are missing. Restart with the matching bridge and slot.")
+                return
         if self.slot_data.get("independent_checks"):
             if "independent_checks" not in status:
                 self.problem("This slot needs the 0.4.8 or newer Lua bridge for independent checks.")
                 return
             if status["independent_checks"] != "on":
+                self.options_sent = False
+        if self.slot_data.get("require_omniglove"):
+            if "glove" not in status:
+                self.problem("This slot needs the Lua bridge with AP Omniglove support.")
+                return
+            if status["glove"] == "off":
                 self.options_sent = False
         await self.playtest_requests(status)
         await self.story.tick(self, status)
@@ -569,7 +585,11 @@ class RiftApartContext(CommonContext):
             self.game_status["debug"] = answer
         if self.want_report:
             self.want_report = False
-            report = await self.game_call("ap_report")
+            try:
+                report = await asyncio.to_thread(read_report, self.bridge)
+            except LuaError as error:
+                logger.warning("Could not read /report. %s", error)
+                return
             objectives = await self.read_objectives()
             if objectives:
                 report += f"\n\n== story objectives seen done ({len(objectives)}, in order)\n" + \
@@ -637,7 +657,12 @@ class RiftApartContext(CommonContext):
         return any(self.slot_data.get(k, 1) != 1 for k in MULTIPLIERS)
 
     async def send_checks(self, total: int) -> None:
-        if total == self.checked_total:
+        # A story grant can happen before the native helper gets a turn, or persist if
+        # removal fails. Keep the local pickup and release its check on the real receipt.
+        def has_glove():
+            return any(ITEM_ID_TO_KEY.get(i.item) == "omniglove" for i in self.items_received)
+
+        if total == self.checked_total and not (self.waiting_for_glove and has_glove()):
             return
         keys: list[str] = []
         page = 1
@@ -648,6 +673,16 @@ class RiftApartContext(CommonContext):
                 break
             page += 1
         new = [k for k in keys if k not in self.sent_keys]
+        waiting = False
+        if self.slot_data.get("require_omniglove") and not has_glove():
+            deferred = {"goldbolt:03", "story2:nefarious_city"}.intersection(new)
+            deferred = {k for k in deferred if LOCATION_KEY_TO_ID[k] not in self.checked_locations}
+            if deferred:
+                waiting = True
+                new = [k for k in new if k not in deferred]
+                if not self.waiting_for_glove:
+                    logger.info("Holding the city check until you receive Omniglove from Archipelago.")
+        self.waiting_for_glove = waiting
         ids = [LOCATION_KEY_TO_ID[k] for k in new if k in LOCATION_KEY_TO_ID]
         ids = [i for i in ids if i in self.server_locations]
         if ids:
@@ -761,6 +796,16 @@ class RiftApartContext(CommonContext):
             logger.warning("Ms. Zurkon: %s", problem)
         self.shop_problem = problem
         locks = set(filter(None, status.get("shop_locked", "").split(",")))
+        # The vendor and weapon wheel share a name. A stale vendor lock can
+        # outlive the Lua session, or lag behind a starting item by a poll.
+        # Never rename gear this slot has already received, even on reconnect.
+        if locks:
+            try:
+                owned = expected_items(self.items_received)
+            except ValueError:
+                locks.clear()  # Unknown receipt. Leave the native names alone.
+            else:
+                locks = {weapon for weapon in locks if "weapon:" + weapon not in owned}
         if self.locked_rows != locks:
             self.locked_rows = locks
             self.vendor_text_next = 0.0

@@ -97,6 +97,10 @@ class TestMultipliers(RiftApartTestBase):
 class TestProgressive(RiftApartTestBase):
     options = {"progressive_weapons": "manual_leveling"}
 
+    def test_crowded_pool_still_contains_all_robot_disguise_pieces(self) -> None:
+        for part in data.ROBOT_DISGUISE:
+            self.assertEqual(pool_counts(self)[ITEMS["armor:" + part].name], 1)
+
     def test_no_plain_weapons_or_omega(self) -> None:
         for item in self.multiworld.itempool:
             if item.player == self.player and item.code is not None:

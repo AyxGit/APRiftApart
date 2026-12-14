@@ -3,10 +3,66 @@
 The [run checklist](RUN_CHECKLIST.md) tracks playtest results on PC 3.630.1.0. Checked items here
 cover the stated implementation or test. Live verification has its own boxes.
 
+## First playtest with friends
+
+Focus on two Epic armor rewards. Local repairs cannot remove an armor piece once the game grants it.
+
+- [ ] [Robot Mask](PLAYTEST.md#robot-disguise-pickup-test) — Open the Nefarious City pod with
+  the mask withheld. Confirm one check, the shuffled reward and a usable exit. Reload and
+  verify the mask is still locked. After AP delivery, equip it and reload again.
+- [ ] [Robot Pirate Boots](PLAYTEST.md#epic-arena-and-armor) — Win A1 with the boots withheld.
+  Confirm one armor check and one distinct win. A replay should duplicate neither. Check the
+  boots stay locked through a reload and remain usable after delivery and another reload.
+
+If either original reward leaks through, use `armor_pods: false` when generating the friends' room.
+
+### If someone gets stuck
+
+For a bad landing, run `/stuck` before moving and save the reference. For a blocked route in
+normal gameplay, try `/ship` once the hub is available. For missing gear, check `/audit` and
+wait for pending deliveries. Follow the [local repair guide](worlds/rac_rift_apart/docs/setup_en.md#local-save-repairs)
+to preview a single change and verify the backup. Repairs cannot rewind missions. An extra
+server grant can leave a duplicate when the placed item arrives.
+
+## Follow-up testing
+
+Use the group session to check sends in both directions, reconnects, shop previews and the
+selected goal as they come up. A full practice campaign is optional. Record any missing
+checks with `/report`. Glitch DeathLink and Steam armor pickups still need live testing.
+
+### Implementation and playtest status
+
+- [x] Separate the [player setup guide](worlds/rac_rift_apart/docs/setup_en.md) and
+  [development notes](DEVELOPMENT.md) from the README. Include an AI disclosure and test the example YAML.
+- [x] Verify the configured Bolt, weapon XP and hero XP multipliers on the loaded Epic economy records.
+- [x] Observe a capped pistol and an uncapped Enforcer in one fight. Confirm the Enforcer
+  kept its XP and sent exactly one level 2 check. See the [Epic retest](PLAYTEST.md#epic-mixed-weapon-retest).
+- [x] Recover the [padded Enforcer slot on Ardolis](PLAYTEST.md#epic-early-ardolis). Verify
+  the actual XP correction, then distinguish the clean slot after a reload.
+- [ ] Compare actual earnings at normal and boosted rates. Close the XP gap while the
+  inventory rebuilds after a load. Setting both weapon rates to zero still allowed gains.
+- [x] Observe the [locked automatic trip](PLAYTEST.md#epic-city-finale-and-locked-sargasso).
+  The hub recovered after a fall. Keep the return out of the opening cinematic in Lua tests.
+- [ ] Retest the return in game, then repeat with coordinates. Test reconnects, character
+  changes and a resumed city mission before relying on early travel in generation.
+- [x] Trigger one Omniglove removal manually and restore Dash and wall-running with a real AP delivery.
+- [x] Add a guard for the physical Robot Pirate Boots pickup on Epic. Exercise the helper
+  offline and verify independent armor and arena checks in Lua.
+- [ ] Repeat the armor tests with the Robot Disguise chest and boots, an early AP receipt
+  and the Steam pickup path.
+- [ ] Verify automatic removal at the Phantom scene. Withhold Glitch, Hoverboots and Map-O-Matic in separate live tests.
+  Check for early grants, a usable exit, delivery and successful reload.
+
+Later work includes pause-menu controls for DeathLink, ship travel and multipliers, additional
+arena unlocks and separate tracking for buying a Raritanium upgrade and receiving its effect.
+
 ## Ship and planet shuffle
 
 - [x] Make the early city ship and Gastropub exit available on the installed Epic bridge.
   Reach Scarstu and return as Ratchet with the city story still active.
+- [x] [Hide the extra routes after Scarstu](PLAYTEST.md#epic-cockpit-after-scarstu) in a temporary
+  Epic test. Verify the automatic filter and coordinate changes in the Lua harness.
+- [ ] Confirm automatic filtering and a new coordinate delivery on Epic. Check the Steam layout.
 - [x] Change `/ship` and the controller shortcut to stop at the pad. Validate the ship separately
   from the boarding trigger. [Tests](tests/test_travel.py) cover manual boarding before the unlock
   and leaving the story ship alone afterward.
@@ -83,20 +139,22 @@ Read in the game on 2026-12-12 (two pickups):
 
 So two kinds of check are possible:
 
-- **Totals: done** (option `raritanium_checks`, every 25 up to 1,000). The bridge adds up `NewRaritanium` itself,
-  without Archipelago's own Raritanium. Still to measure: how much a whole playthrough gives, so the totals could
-  hold items someone needs.
+- [x] Replay the [Epic subtotal bug](PLAYTEST.md#epic-nefarious-city-collectibles). Count
+  increases in `TotalRaritanium` for milestones every 25 up to 1,000.
+- [ ] Test with `raritanium_checks` enabled on a fresh slot. Compare pickups, AP payouts,
+  spending, loads and reconnects before allowing progression at these locations.
 - **Each deposit, a big job:** a deposit is a fixed place, so planet + position of the Raritanium `PickupEvent` could
   name it, but enemies drop Raritanium too, at random places. Needed: whether something tells a deposit's crystals
   from an enemy's (what broke just before), and a recording of every deposit on every planet.
 
 ## Spybots and Lorbs: let them hold progression
 
-They are locations already, but only ever hold filler, because RatchetRA has not confirmed their pickup events.
-There is no Spybot or Lorb event class, only the generic `Pickup*` and `SceneObjectCollect*` ones.
+Keep these locations filler-only while testing the remaining pickups.
 
-- Needed: pick up one Spybot and one Lorb with `event.tail 200` saved right after, to find which event fires and
-  what tells them apart.
+- [x] Verify the Nefarious City factory Spybot. Both `RYNOPlayPickedUpEvent` and
+  `RYNOScriptPickupEvent` reported ID zero and paid one check.
+- [ ] Check the same pickup after reloading and other Spybots in different orders.
+  Zero uses RatchetRA's short duplicate window. Verify each Lorb pickup and its Ruin ID.
 
 ## Hero levels past 20
 

@@ -12,6 +12,7 @@ connections, so a refused connection is retried.
 from __future__ import annotations
 
 import json
+import secrets
 import struct
 import time
 from typing import Any
@@ -108,6 +109,36 @@ class RivetBridge:
             chunks.append(chunk)
             remaining -= len(chunk)
         return b"".join(chunks)
+
+
+def read_report(bridge: RivetBridge) -> str:
+    """Read one snapshot, including the sections after the pipe's 4095-byte cutoff."""
+    # Snapshot only once. Weapon records and the rolling log can change between
+    # requests. Keep this compatible with installed bridges that only have ap_report().
+    token = lua_quote(secrets.token_hex(8))
+    pages = []
+    for page in range(128):
+        start = f"AP_BRIDGE.report_snapshot = {{id={token}, text=ap_report()}}" if not page else ""
+        result = bridge.lua(f"""
+            {start}
+            local r = AP_BRIDGE.report_snapshot
+            if not r or r.id ~= {token} then return 'expired' end
+            local first = r.next or 1
+            if #r.text - first < 3600 then
+                AP_BRIDGE.report_snapshot = nil
+                return '.' .. r.text:sub(first)
+            end
+            local next_byte = first + 3600
+            while (r.text:byte(next_byte) & 0xc0) == 0x80 do next_byte = next_byte - 1 end
+            r.next = next_byte
+            return '+' .. r.text:sub(first, next_byte - 1)
+        """)
+        if result[:1] not in {".", "+"}:
+            raise LuaError("Report interrupted. Run /report again.")
+        pages.append(result[1:])
+        if result.startswith("."):
+            return "".join(pages)
+    raise LuaError("Report exceeded 128 pages.")
 
 
 def parse_status(text: str) -> dict[str, str]:

@@ -20,7 +20,7 @@ def test_installer_preserves_compatible_config(tmp_path: Path, quoted: bool, ena
     source = Path(__file__).resolve().parents[1] / "package" / "Install-APRiftApart.ps1"
     installer = package / source.name
     shutil.copy2(source, installer)
-    for name in ["GAME_FOLDER/scripts/20_ap_bridge.lua", "GAME_FOLDER/rivet.toml",
+    for name in ["GAME_FOLDER/scripts/08_ap_events.lua", "GAME_FOLDER/scripts/20_ap_bridge.lua", "GAME_FOLDER/rivet.toml",
                  "helpers/steam/rando_give.dll", "helpers/epic/rando_give.dll", "rac_rift_apart.apworld"]:
         target = package / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -40,3 +40,4 @@ def test_installer_preserves_compatible_config(tmp_path: Path, quoted: bool, ena
     saved = list((game / "APRiftApart_backup").glob("*/rivet.toml"))
     assert [p.read_text() for p in saved] == ([] if enabled else [text])
     assert (ap / "custom_worlds/rac_rift_apart.apworld").read_text() == "fixture"
+    assert (game / "scripts/08_ap_events.lua").read_text() == "fixture"

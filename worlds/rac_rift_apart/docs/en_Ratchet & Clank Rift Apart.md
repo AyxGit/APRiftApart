@@ -11,10 +11,12 @@ Weapons, Omega upgrades, gadgets, armor and planet Coordinates are shuffled into
 Archipelago mode: when you find a Gold Bolt, finish a story mission or a side activity, or open an armor pod, it is
 sent to the multiworld instead of giving you its usual reward. What you get comes from the other players' worlds.
 
-Planets need their **Coordinates** before the ship can fly there, following RatchetRA's planet shuffle. You start with
-the Coordinates for Corson V, Nefarious City and Scarstu Debris Field. Nefarious City's story comes first, and after
-it the rest of the galaxy opens as you find Coordinates. Phantom Dash (Nefarious City) and the Hurlshot (Torren IV)
-come from those planets' stories, as in the base game; Viceron needs both.
+You start with **Coordinates** for Corson V, Nefarious City and Scarstu Debris Field.
+The generator assumes you finish the city first. Early travel to Scarstu is possible using
+`/ship`. The Epic playtest filters the ship menu by coordinates. Reopen it after a delivery.
+On Steam or an unrecognized game build, the menu may still offer locked routes. Selecting one
+can trigger a flight and a return to the hub. The story can also start a trip automatically.
+Viceron requires its coordinates, Phantom Dash from Nefarious City and the Hurlshot from Torren IV.
 
 ## Which items can be in another player's world?
 
@@ -23,11 +25,17 @@ come from those planets' stories, as in the base game; Viceron needs both.
 - Omega upgrades for each weapon (an Omega upgrade received first brings its weapon with it)
 - Or, with `progressive_weapons`, a stack of **Progressive** items per weapon instead of the two above (see below)
 - Gadgets include Box Breaker, Glitch, Omniglove, Hoverboots and optionally Map-O-Matic
-- 21 armor pieces
+- Up to 24 armor pieces, including the Robot Mask, Robot Disguise Chest and Robot Disguise Boots
 - Bolts and Raritanium, and optionally weapon XP (2000, 5000 or 10000 at a time)
 
 By default `shuffle_hoverboots` is on and `shuffle_map_o_matic` is off. Turn either off to start
 with that item. The number of random starting weapons is a separate option.
+
+The experimental `require_omniglove` option treats the Omniglove as the upgrade for
+Phantom Dash and wall panels. You keep Swingshot and Rift Tether from the start. You
+can reach the Bazaar before receiving the upgrade. City completion requires it. The
+normal story grant can still occur if the game helper cannot remove it. Keep this
+option off for a first group test.
 
 ## What counts as a location?
 
@@ -38,7 +46,7 @@ with that item. The number of random starting weapons is a separate option.
   with `arena_checks`. These options default off while being tested.
 - 6 side activities with separate mission checks for Treasure Hunt, Find the Missing Chef, Help Trudi
   and the Bronze, Silver and Gold Cups. Individual arena wins remain optional.
-- 27 armor pods: pocket dimensions, Zurkie's challenges, the Lorb monk (option)
+- 24 armor locations including pocket dimensions, Zurkie's challenges and the Lorb monk (optional)
 - 10 Spybots and 12 Lorbs (option; these only ever hold filler)
 - Weapon level-ups, from level 2 up to a level you choose, for every weapon in your slot (option)
 - Hero level-ups 2 to 20 (option; these only ever hold filler)
@@ -153,6 +161,10 @@ name of the player who found them.
 | `collectibles` | on | Spybots and Lorbs are locations |
 | `starting_weapons` | 2 | Random weapons to start with (0-4) |
 | `extra_starting_coordinates` | 0 | Extra planets open from the start (0-7) |
+| `shuffle_hoverboots` | on | Shuffle Hoverboots. Turn off to start with them. |
+| `shuffle_map_o_matic` | off | Shuffle Map-O-Matic. Turn off to start with it. |
+| `story_objective_checks` | off | Add one check for the first Gastropub meeting. |
+| `arena_checks` | off | Add up to 15 distinct Battleplex victories. |
 | `bolts_percent` | 60 | Share of filler that is Bolts; the rest is Raritanium |
 | `weapon_xp_percent` | 0 | Share of filler that is weapon XP (0-100), taken before Bolts and Raritanium. Ignored with `progressive_weapons` |
 | `progressive_weapons` | `off` | `off`, or `manual_leveling`: Progressive items per weapon (see above) |
@@ -173,12 +185,9 @@ This integration is new and has not yet been played through. The game needs rive
 and only version 3.630.1.0 is supported. Use APRiftApart's matching helper DLL for Steam or the Epic Games Store. See the
 setup guide.
 
-The level-up events have been watched in the game: they name the weapon in a way the bridge matches, and count levels
-from 0 where the game's screens count from 1, which the bridge allows for. The rest of the 0.2.0 options rely on parts
-of the game nobody has tried through rivet_hook yet: the economy config the multipliers write, and the weapon XP the
-level cap holds back (it works through RatchetRA's weapon records, and until RatchetRA has found them, weapons level
-as normal and only their level checks wait). The client's `/game` command says whether the multipliers and caps are
-active.
+Use `/game` to check multipliers and level caps. After a load or a character change, RatchetRA
+can take time to find the current weapon records. While the cap is waiting, XP can still accrue
+in the game. The bridge withholds level checks until you have enough Progressive copies.
 
 The Epic playtest confirmed the shop's purchase events. Check `/report` for the helper status and any failed
 requests. If the helper is missing, purchases may leave you with the game's weapon. DeathLink's kill was tried by

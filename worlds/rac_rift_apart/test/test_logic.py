@@ -89,12 +89,33 @@ class TestDefaults(RiftApartTestBase):
         weapon = self.world.create_item("Enforcer")
         for info in LOCATIONS.values():
             if info.kind == "armor_source":
+                if info.key in data.LEGACY_ARMOR_SOURCES:
+                    self.assertNotIn(info.key, self.world.location_keys)
+                    continue
                 location = self.multiworld.get_location(info.name, self.player)
                 if info.filler_only:
                     self.assertEqual(location.progress_type, LocationProgressType.EXCLUDED, info.name)
                 else:
                     self.assertFalse(location.item_rule(coordinates), info.name)
                     self.assertTrue(location.item_rule(weapon), info.name)
+
+    def test_robot_disguise_pods_and_legacy_tracker(self) -> None:
+        from .test_tracker import tracker_copy
+
+        slot = self.world.fill_slot_data()
+        self.assertTrue(slot.pop("robot_disguise"))
+        legacy = tracker_copy(slot).worlds[1]
+        self.assertEqual(len(data.LEGACY_ARMOR_SOURCES), 6)
+        self.assertEqual(len(data.ROBOT_DISGUISE), 3)
+        self.assertEqual(set(legacy.location_keys) - set(self.world.location_keys), set(data.LEGACY_ARMOR_SOURCES))
+        self.assertEqual(set(self.world.location_keys) - set(legacy.location_keys),
+                         {"source:" + part for part in data.ROBOT_DISGUISE})
+        for part in data.ROBOT_DISGUISE:
+            name = data.ITEMS["armor:" + part]["name"]
+            self.assertEqual(sum(i.name == name for i in self.multiworld.itempool), 1)
+            self.assertFalse(any(i.name == name for i in legacy.multiworld.itempool))
+            self.assertEqual(self.world.get_location("Armor Pod: " + name).progress_type,
+                             LocationProgressType.EXCLUDED)
 
     def test_unknown_ability_bolts_hold_no_progression(self) -> None:
         coordinates = self.world.create_item("Coordinates: Savali")
@@ -134,6 +155,30 @@ class TestDefaults(RiftApartTestBase):
             self.assertTrue(self.can_fly(state, seg))
 
 
+class TestRequireOmniglove(RiftApartTestBase):
+    options = {"require_omniglove": True}
+
+    def test_city_opening_and_upgrade(self) -> None:
+        from .test_tracker import tracker_copy
+        from ..regions import requirement_names
+
+        slot = self.world.fill_slot_data()
+        self.assertTrue(slot["require_omniglove"])
+        self.assertTrue(tracker_copy(slot).worlds[1].options.require_omniglove)
+        for req in ("ability:wallrun", "ability:phantom_dash"):
+            self.assertEqual(requirement_names([req], True), (["Omniglove"], []))
+        self.assertEqual(requirement_names(["ability:grapple", "ability:rift_tether"], True), ([], []))
+        for key in ("planet:nefarious_city", "goldbolt:01"):
+            self.assertTrue(self.can_reach_location(LOCATIONS[key].name))
+        gated = [LOCATIONS[key].name for key in ("story2:nefarious_city", "goldbolt:03", "planet:scarstu")]
+        gated.append(f"Finish {visit_name('nefcity_1')}")
+        for name in gated:
+            self.assertFalse(self.can_reach_location(name), name)
+        self.collect_by_name("Omniglove")
+        for name in gated:
+            self.assertTrue(self.can_reach_location(name), name)
+
+
 class TestGoldBoltGoal(RiftApartTestBase):
     options = {"goal": "gold_bolts", "gold_bolts_required": 25}
 
@@ -148,6 +193,7 @@ class TestMinimal(RiftApartTestBase):
         self.assertTrue(pistols[0].useful)
 
     def test_no_armor_or_collectibles(self) -> None:
+        self.assertFalse(self.world.fill_slot_data()["robot_disguise"])
         names = {loc.name for loc in self.multiworld.get_locations(self.player)}
         for info in LOCATIONS.values():
             if info.kind in ("armor_source", "collectible"):

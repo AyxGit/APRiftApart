@@ -64,6 +64,7 @@ class RiftApartWorld(World):
         super().__init__(multiworld, player)
         self.location_keys: list[str] = []
         self.independent_checks = True
+        self.robot_disguise = True
         self.starting_keys: list[str] = []
         self.progressive_steps = 0         # copies of each Progressive weapon (progressive_weapons); see items.steps
         self.tracker_steps = 0             # under Universal Tracker: the real slot's progressive_steps
@@ -82,6 +83,7 @@ class RiftApartWorld(World):
         if not slot_data:
             return
         self.independent_checks = bool(slot_data.get("independent_checks", False))
+        self.robot_disguise = bool(slot_data.get("robot_disguise", False))
         # Earlier versions always precollected both gadgets, including Hoverboots.
         if "shuffle_hoverboots" not in slot_data:
             self.options.shuffle_hoverboots = self.options_dataclass.type_hints["shuffle_hoverboots"].from_any(False)
@@ -138,7 +140,10 @@ class RiftApartWorld(World):
 
         # too many items for the locations this slot has: drop the least important first. Armor pieces first, then
         # Omega upgrades, or, with progressive weapons, level steps (the last copy then lifts the cap further).
-        armor = [key for key in item_pool_keys(self) if data.ITEMS[key]["category"] == "armor"]
+        # The three new pods reserve space for their corresponding pieces,
+        # even if the slot has to reduce Progressive copies or Omega upgrades.
+        armor = [key for key in item_pool_keys(self) if data.ITEMS[key]["category"] == "armor"
+                 and key.removeprefix("armor:") not in data.ROBOT_DISGUISE]
         self.random.shuffle(armor)
         dropped: list[str] = []
         pool = self.make_pool(dropped)
@@ -217,9 +222,11 @@ class RiftApartWorld(World):
             "omega_weapons": bool(self.options.omega_weapons),
             "arsenal_restored_weapons": bool(self.options.arsenal_restored_weapons),
             "armor_pods": bool(self.options.armor_pods),
+            "robot_disguise": self.robot_disguise and bool(self.options.armor_pods),
             "collectibles": bool(self.options.collectibles),
             "shuffle_hoverboots": bool(self.options.shuffle_hoverboots),
             "shuffle_map_o_matic": bool(self.options.shuffle_map_o_matic),
+            "require_omniglove": bool(self.options.require_omniglove),
             "story_objective_checks": bool(self.options.story_objective_checks),
             "arena_checks": bool(self.options.arena_checks),
             "independent_checks": self.independent_checks,

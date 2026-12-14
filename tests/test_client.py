@@ -106,6 +106,31 @@ def ids(world, *names):
     return [table[n] for n in names]
 
 
+def test_post_phantom_checks_wait_for_received_upgrade_across_reconnect(world):
+    async def run():
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        try:
+            ctx.slot_data["require_omniglove"] = True
+            table = world.locations.LOCATION_KEY_TO_ID
+            game.lua.execute('function ap_checks(page) return "3|planet:nefarious_city,goldbolt:03,story2:nefarious_city" end')
+            await ctx.send_checks(3)
+            assert ctx.sent_checks == [table["planet:nefarious_city"]]
+            ctx.sent_keys.clear()
+            ctx.checked_total = -1
+            ctx.sent_checks.clear()
+            await ctx.send_checks(3)
+            assert ctx.sent_checks == [table["planet:nefarious_city"]]
+            ctx.items_received.append(ctx.network_item(ids(world, "Omniglove")[0], 40, 2))
+            await ctx.send_checks(3)
+            await ctx.send_checks(3)
+            assert ctx.sent_checks[1:] == [table["goldbolt:03"], table["story2:nefarious_city"]]
+        finally:
+            await ctx.shutdown()
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("progressive", [False, True])
 def test_burst_pistol_delivery_after_parade_skip(world, progressive):
     async def run():
@@ -164,6 +189,60 @@ def test_seven_slots_with_different_item_tables(world):
     asyncio.run(run())
 
 
+def test_robot_mask_pod_pays_bolts_and_a_friend_sends_the_mask(world) -> None:
+    async def run():
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        try:
+            ctx.slot_data["robot_disguise"] = True
+            await ctx.tick()
+            game.frame(5)
+            assert game.call("rando_mark_restored") == "ok"
+            await ctx.tick()
+            location = world.locations.LOCATION_KEY_TO_ID["source:beginning_armor_head"]
+            bolts, mask = ids(world, "2500 Bolts", "Robot Mask")
+            for _ in range(2):
+                game.lua.execute('RANDO_ARMOR.on_event("9827564FE7B8F06F", 1)')
+                await ctx.tick()
+            assert ctx.sent_checks == [location]
+            ctx.items_received.append(ctx.network_item(bolts, location, 1))
+            await ctx.tick()
+            assert game.eval("RANDO.state.currency_queue[1].why") == "ap:1"
+            assert not game.eval("RANDO.state.inventory['armor:beginning_armor_head']")
+            assert not game.eval("RANDO.state.real['armor:beginning_armor_head']")
+            ctx.items_received.append(ctx.network_item(mask, 1234, 2))
+            await ctx.tick()
+            await ctx.tick()
+            assert game.eval("RANDO.state.inventory['armor:beginning_armor_head']")
+            assert game.eval("RANDO.state.real['armor:beginning_armor_head'].status") == "queued"
+            assert game.eval("RANDO.state.ap_received") == 2
+            assert ctx.sent_checks == [location]
+        finally:
+            await ctx.shutdown()
+
+    asyncio.run(run())
+
+
+def test_robot_disguise_slot_rejects_an_older_bridge_before_seeding(world) -> None:
+    async def run():
+        game = Game(RATCHETRA)
+        ctx = make_context(world, game)
+        try:
+            ctx.slot_data["robot_disguise"] = True
+            game.lua.execute("""
+                local status = ap_status
+                function ap_status() return (status():gsub(";robot_disguise=off", "")) end
+            """)
+            await ctx.tick()
+            assert "Robot Disguise armor support" in ctx.last_problem
+            assert game.eval("RANDO_SEED") is None
+            assert not ctx.sent_checks
+        finally:
+            await ctx.shutdown()
+
+    asyncio.run(run())
+
+
 def test_client_plays_a_session(world) -> None:
     asyncio.run(play_a_session(world))
 
@@ -204,7 +283,9 @@ async def play_a_session(world) -> None:
     ctx.queue_item_message({"type": "ItemSend", "receiving": 3, "item": NetworkItem(1, 100, 2)})
     assert ctx.hud_messages == ["Sent Hoverboots to Bob"]
     await ctx.tick()
-    game.frame(450)
+    # Two receipts, a Gold Bolt check and the send share the same HUD slot.
+    game.frame(720)
+    assert sum("Archipelago:" in n and "Gold Bolt" in n for n in game.notices) == 1, game.notices
     assert sum("Sent Hoverboots to Bob" in n for n in game.notices) == 1
     assert sum("Received Enforcer from Bob" in n for n in game.notices) == 1
     assert any("Received 2500 Bolts from your own world" in n for n in game.notices)
@@ -364,6 +445,29 @@ def test_client_debug_and_report(world, tmp_path) -> None:
         await ctx.shutdown()
 
     asyncio.run(run())
+
+
+def test_report_pages_preserve_one_snapshot_across_utf8_boundaries(world) -> None:
+    from worlds.rac_rift_apart.bridge import read_report
+
+    game = Game(RATCHETRA)
+    game.lua.execute("""
+        HARNESS.calls = 0
+        function ap_report()
+            HARNESS.calls = HARNESS.calls + 1
+            return string.rep("A", 3599) .. "→" .. string.rep("B", 8000) .. "last action"
+        end
+    """)
+
+    class LimitedPipe(GameBridge):
+        def lua(self, chunk):
+            result = super().lua(chunk)
+            assert len(result.encode("utf-8")) <= 4095
+            return result
+
+    assert read_report(LimitedPipe(game)) == "A" * 3599 + "→" + "B" * 8000 + "last action"
+    assert game.eval("HARNESS.calls") == 1
+    assert game.eval("AP_BRIDGE.report_snapshot") is None
 
 
 def test_stuck_report_stays_local_and_audits_split_slots(world, tmp_path) -> None:
@@ -566,6 +670,13 @@ def test_client_shop_checks_and_deathlink(world) -> None:
         await ctx.tick()
         assert memory.text(base, row) == "AP SENT"
         assert memory.text(base, pistol) == "NO AP CHECK"
+        # The early pistol can arrive before a script reload releases the
+        # vendor lock. Shared UI strings must still show the weapon's name.
+        ctx.items_received.append(NetworkItem(ids(world, "Progressive Burst Pistol")[0], -2, 0, 1))
+        await ctx.shop({"shop_helper": "ready", "shop_locked": "enforcer,burst_pistol"})
+        assert memory.text(base, pistol) == "BURST PISTOL"
+        assert memory.text(base, row) == "AP SENT"
+        assert ctx.locked_rows == {"enforcer"}
         game.lua.execute("AP_BRIDGE.shop_locked={burst_pistol=true}")
         await ctx.tick()
         assert memory.text(base, row) == "THE ENFORCER"

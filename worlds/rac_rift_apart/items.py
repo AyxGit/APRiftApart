@@ -105,15 +105,14 @@ def item_pool_keys(world: RiftApartWorld) -> list[str]:
     if progressive(world):
         for weapon in weapon_keys(world):
             keys += [PROGRESSIVE_OF[weapon]] * steps(world, weapon)
-        if world.options.armor_pods:
-            keys += [key for key, value in data.ITEMS.items() if value["category"] == "armor"]
-        return keys
-    keys += weapon_keys(world)
-    if world.options.omega_weapons:
-        keys += [key for key, value in data.ITEMS.items() if value["category"] == "omega"
-                 and value["weapon"] in weapon_keys(world)]
+    else:
+        keys += weapon_keys(world)
+        if world.options.omega_weapons:
+            keys += [key for key, value in data.ITEMS.items() if value["category"] == "omega"
+                     and value["weapon"] in weapon_keys(world)]
     if world.options.armor_pods:
-        keys += [key for key, value in data.ITEMS.items() if value["category"] == "armor"]
+        keys += [key for key, value in data.ITEMS.items() if value["category"] == "armor"
+                 and (world.robot_disguise or key.removeprefix("armor:") not in data.ROBOT_DISGUISE)]
     return keys
 
 

@@ -22,6 +22,55 @@ def activate(g):
     g.lua.execute("HARNESS.mail[0x158]=0x31525041; RANDO.state.current_planet='scarstu'")
 
 
+def phantom_scene(enabled=True):
+    g = setup({"shop_checks": False, "require_omniglove": enabled})
+    activate(g)
+    g.lua.execute("""
+        RANDO.state.current_planet = 'nefarious_city'
+        RANDO_HUB.state().obj.MIS_NEFCITY_01 = {s=1, o='OBJ_NEFCITY_SKIDD_GETGLOVE_COMPLETE'}
+    """)
+    g.frame(1)
+    return g
+
+
+def test_only_story_upgrade_is_removed_and_ap_copy_can_arrive():
+    g = phantom_scene()
+    for key in ("grapple", "rift_tether", "omniglove"):
+        g.fire("GadgetItemAddedEvent", ConfigTypeHash=g.eval(f"RANDO_DATA.items.{key}.type_id"))
+        g.frame(1)
+    assert list(g.h.requested.values()) == ["98F2996246EB8469"]
+    assert g.h.mail[0x14c] == 0x31525041
+    assert g.call("ap_receive", 1, [["omniglove", "Bob"]]) == "wait"
+    ack(g)
+    assert g.eval("RANDO.state.gadgets_seen.grapple and RANDO.state.gadgets_seen.rift_tether")
+    assert "omniglove=absent" in g.call("ap_repair_state")
+    assert status(g)["received"] == "0" and not checks(g)
+    receive(g, "omniglove")
+    assert g.eval("RANDO.state.real.omniglove.status") == "queued"
+    g.fire("GadgetItemAddedEvent", ConfigTypeHash=2983765807)
+    g.frame(150)
+    assert g.h.purchase_requests == 1 and status(g)["received"] == "1"
+
+
+@pytest.mark.parametrize("case", ["legacy", "delivered", "race", "different_scene", "different_load", "missing_helper"])
+def test_omniglove_guard_leaves_unrelated_grants_alone(case):
+    g = phantom_scene(case != "legacy")
+    if case == "delivered":
+        receive(g, "omniglove")
+    if case == "different_scene":
+        g.lua.execute("RANDO_HUB.state().obj.MIS_NEFCITY_01.o='OBJ_NEFCITY_BAZAAR'")
+    if case == "missing_helper":
+        g.h.mail[0x158] = 0
+    g.fire("GadgetItemAddedEvent", ConfigTypeHash=2983765807)
+    if case == "race":
+        receive(g, "omniglove")
+    if case == "different_load":
+        g.lua.execute("RANDO.loads_seen=(RANDO.loads_seen or 0)+1")
+    g.frame(180)
+    assert not g.h.purchase_requests and not checks(g)
+    assert g.eval("RANDO.state.gadgets_seen.omniglove")
+
+
 @pytest.mark.parametrize("key", ["glitch", "box_breaker", "omniglove", "map_o_matic", "hoverboots"])
 def test_story_gadget_removal_and_later_receipt_without_shop_checks(key):
     g = setup({"shop_checks": False})

@@ -21,6 +21,7 @@ RATCHETRA_SCRIPTS = ["01_rando_data", "02_rando_generator", "03_rando_campaign",
                      "05_rando_bindings", "06_rando_capabilities", "09_rando_real", "10_rando_runtime",
                      "11_rando_campaign", "12_rando_shop", "13_rando_armor", "14_rando_travel", "15_rando_hub"]
 BRIDGE = ROOT / "lua" / "20_ap_bridge.lua"
+EVENTS = ROOT / "lua" / "08_ap_events.lua"
 
 STAND_IN = r"""
 HARNESS = { logs = {}, frames = {}, events = {}, notices = {}, queued = {}, frame_no = 0, clock = 0, configs = {},
@@ -87,6 +88,7 @@ rivet = setmetatable({
   hash = function() return 0 end,
 }, { __index = function() return function() return nil end end })
 
+H.api = rivet.on_event
 function HARNESS.run_file(source, name) return assert(load(source, "@" .. name))() end
 -- a game event: every subscriber gets { class, fields }
 function HARNESS.fire(class, fields)
@@ -127,6 +129,8 @@ class Game:
         self.h = self.lua.globals().HARNESS
         lua_dir = ratchetra / "SOURCE" / "Lua"
         for name in RATCHETRA_SCRIPTS:
+            if bridge and name == "09_rando_real":
+                self.h.run_file(EVENTS.read_text(encoding="utf-8"), EVENTS.name)
             source = (lua_dir / f"{name}.lua").read_text(encoding="utf-8")
             if name == "04_rando_settings" and settings is not None:
                 source = settings

@@ -106,6 +106,41 @@ def test_jump_uses_only_the_native_cockpit_and_rearms():
     assert not g.h.invalid and not checks(g)
 
 
+@pytest.mark.parametrize("objective,expected", [
+    ("OBJ_NEFCITY_START", 1), ("OBJ_NEFCITY_BAZAAR", 0), ("OBJ_NEFCITY_BAZAAR_COMPLETE", 0),
+])
+def test_early_ship_explains_crank_without_advancing_city(objective, expected):
+    g = setup_ship()
+    g.eval("RANDO_HUB.state().obj.MIS_NEFCITY_01").o = objective
+    assert "Jump" in request(g)
+    g.frame(300)
+    assert sum("bolt crank" in n for n in g.notices) == expected
+    assert not any("enemies ignore" in n for n in g.notices)
+    assert g.eval("RANDO_HUB.state().obj.MIS_NEFCITY_01.o") == objective
+    assert not checks(g) and not g.h.boards and g.h.activations == 1
+
+
+def test_early_scarstu_return_offers_combat_recovery_without_restarting():
+    g = setup_ship()
+    g.lua.execute("""
+        RANDO.state.current_planet = 'scarstu'
+        local h = RANDO_HUB.state()
+        h.current, h.phase = 'scarstu_1', 'away'
+        h.obj.MIS_ZURK_01_VISIT_01 = {o='OBJ_ZURK_03_PUB_POST_MEET_ZURKON_CINE',s=1}
+    """)
+    assert "Jump" in request(g)
+    g.lua.execute("""
+        RANDO.state.current_planet = 'nefarious_city'
+        RANDO_HUB.on_arrival('nefarious_city','scarstu')
+        rivet.hero_play_as = function() error('already playing') end
+        RANDO_TRAVEL.last_checkpoint.name = 'CHK_NEFCITY_SHIP'
+    """)
+    g.frame(480)
+    assert sum("enemies ignore" in n for n in g.notices) == 1
+    assert g.h.activations == g.h.warps == 1 and g.h.boards == 0
+    assert not checks(g) and not g.eval("RANDO_HUB.state().done.scarstu_1")
+
+
 def test_ship_scan_reacquires_trigger_when_city_replaces_pad():
     g = setup_ship()
     g.lua.execute("HARNESS.nodes[3].vars={}")
@@ -334,6 +369,63 @@ def test_locked_flight_returns_to_pad_only_after_landing(arrival):
     assert g.h.warps == (2 if arrival == "falling" else 1)
     assert g.eval("RANDO_HUB.state().current") == "nefcity_1"
     assert not checks(g)
+
+
+@pytest.mark.parametrize("arrival", ["locked", "locked_repeat", "locked_intro", "unlocked", "city_rift"])
+def test_automatic_story_trip_respects_coordinates_and_waits_for_touchdown(arrival):
+    g = setup_ship()
+    if arrival == "unlocked":
+        receive(g, "access:sargasso")
+    if arrival != "city_rift":
+        g.lua.execute("""
+            local h = RANDO_HUB.state()
+            h.current, h.done.nefcity_1, h.n_done = nil, 2, 2
+            RANDO_HUB.session.finished_frame = RANDO_HUB.frame
+        """)
+    g.lua.execute("""
+        local h, t = RANDO_HUB, RANDO_TRAVEL
+        RANDO.state.current_planet = 'sargasso'
+        h.on_arrival('sargasso', 'nefarious_city')
+        t.last_checkpoint = {name='CHK_TRANSITION_TO_SARG', planet='sargasso', loaded=true, frame=t.frame}
+        h.on_checkpoint(t.last_checkpoint)
+    """)
+    if arrival == "unlocked":
+        assert g.eval("RANDO_HUB.state().current") == "sargasso_1"
+        assert not g.eval("RANDO_HUB.order_kept")
+        return
+    if arrival == "city_rift":
+        assert not g.eval("RANDO_HUB.order_kept")
+        assert g.eval("RANDO_HUB.state().current") == "nefcity_1"
+    else:
+        assert g.eval("RANDO_HUB.order_kept.pid") == "sargasso"
+    g.frame(500)
+    assert not g.h.warps and not g.eval("RANDO_HUB.expect")
+    if arrival == "locked_intro":
+        # Epic reported a ready scene and a loaded checkpoint during the
+        # city finale's Sargasso cinematic, before the floor was safe.
+        g.lua.execute("""
+            local t,h = RANDO_TRAVEL,RANDO_HUB
+            t.last_checkpoint = {name='CHK_SARG_01_LEGACY_START',planet='sargasso',loaded=true,frame=t.frame}
+            h.state().obj.MIS_SARG_01_FIRST_VISIT={o='OBJ_SARG_01_START',s=1}
+            h.on_checkpoint(t.last_checkpoint)
+        """)
+        g.frame(5500)
+        assert not g.h.warps and not g.eval("RANDO_HUB.expect")
+        assert "story scene" in request(g)
+        g.lua.execute("RANDO_HUB.state().obj.MIS_SARG_01_FIRST_VISIT.o='OBJ_SARG_01_START_POSTCINE'")
+    g.lua.execute("""
+        local t = RANDO_TRAVEL
+        t.last_checkpoint = {name='CHK_SARG_01_LEGACY_START_POSTCINE', planet='sargasso', loaded=true, frame=t.frame}
+        RANDO_HUB.on_checkpoint(t.last_checkpoint)
+    """)
+    if arrival == "locked_repeat":
+        g.lua.execute("RANDO_TRAVEL.last_checkpoint.loaded=false")
+    g.frame(320)
+    assert not g.h.warps
+    g.frame(100)
+    assert g.h.warps == (1 if arrival.startswith("locked") else 0)
+    assert not g.eval("RANDO_HUB.state().done.sargasso_1") and not checks(g)
+    assert status(g)["received"] == "2"
 
 
 def interrupted_opening(flight=True):

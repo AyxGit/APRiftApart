@@ -14,7 +14,8 @@ planet-shuffle model are RatchetRA's work.
 `epic/rando_give_core.h` is RatchetRA's `SOURCE/DLL/rando_give_core.h` (release v0.75, helper v7) with only its
 addresses and expected bytes changed for the Epic Games Store exe (by `tools/rg_port.py`). Both `epic/rando_give.dll`
 and `steam/rando_give.dll` are built from RatchetRA's `SOURCE/DLL` with the corresponding header and APRiftApart's
-shop and local repair extension in `native/ap_shop.h`. `tools/helper_check.c` compiles RatchetRA's check functions
+shop and local repair extension in `native/ap_shop.h`. The Epic build also uses APRiftApart's
+`native/ap_checkpoint.h` and `native/ap_arena.h`. `tools/helper_check.c` compiles RatchetRA's check functions
 from such a header. These are used under this license:
 
 ```

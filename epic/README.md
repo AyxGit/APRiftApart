@@ -11,11 +11,31 @@ helper with the Epic addresses:
 
 | File | What it is |
 |---|---|
-| `rando_give.dll` | RatchetRA v0.75's helper (v7) with the shop and checkpoint extensions for Epic. |
+| `rando_give.dll` | RatchetRA v0.75's helper (v7) with the shop, checkpoint and arena extensions for Epic. |
 | `rando_give_core.h` | RatchetRA's `SOURCE/DLL/rando_give_core.h` with the Epic addresses and expected bytes. Nothing else differs. |
 
 Everything else is the same on Epic: rivet_hook finds its own addresses by pattern (all 68 of its patterns are in
 the Epic exe), and RatchetRA's scripts and APRiftApart's bridge use no fixed addresses.
+
+## Scarstu arena armor
+
+In the original Epic A1 test, the player kept Robot Pirate Boots even though AP sent only Bolts.
+The scripted armor handler saw zero calls. The arena data includes a physical `PickupVanity`
+component, which calls the vanity manager directly. The experimental [APB1 guard](../native/ap_arena.h)
+checks that component's collection method and its original class entry during helper startup.
+It handles the boots for the current hero on Scarstu when the AP bridge requests it.
+The standard AP grant through `rg_vanity` remains available.
+
+The mailbox at `0x174` through `0x17f` holds the APB1 identifier, active hero and pickup counter.
+The bridge records the armor source once per run. A1 completion still records the distinct win.
+Use `/report` to check the guard status and counter. The callback has passed an offline simulation.
+A fresh first win on Epic still needs verification. Existing boots stay owned.
+
+For other physical armor pickups, the handler checks the current actor and looks
+up the bundle in the active armor table. Listed pieces use the normal armor event
+ring independently of the Scarstu counter. The AP grant goes directly through
+`rg_vanity`. The native simulation passed for the three Robot Disguise pieces
+and Robot Pirate Chest. The live pocket dimension pickup still needs a retest.
 
 ## Checkpoint restart
 
@@ -85,7 +105,8 @@ Get-FileHash -Path dist\helpers\*\rando_give.dll
 ```
 
 The script first reproduces both stock DLLs byte for byte. It then builds the AP versions with
-`native/ap_shop.h` and, on Epic only, `native/ap_checkpoint.h` in a temporary copy of the platform layer.
+`native/ap_shop.h` and, on Epic only, `native/ap_checkpoint.h` and `native/ap_arena.h`
+in a temporary copy of the platform layer.
 The shop extension checks the removal handler on startup
 and limits shop removals to the 16 vendor items and Burst Pistol. The separate APR1 request for a confirmed
 local repair also allows five gadgets, Bouncer, Pixelizer and RYNO 8. Both use the same checked handler.
@@ -94,7 +115,7 @@ of the shipped copies in `epic/` and `steam/`.
 
 | Store | AP shop helper SHA-256 |
 |---|---|
-| Epic | `79bc74b63e8181d65f67ae1e38ea4e4147871df882923571a5e262bffe76f3dc` |
+| Epic | `aab6a6d7252b0ebe566f0a75b23f2a5ea27d25a45298ddb36e22b44dfbab3ace` |
 | Steam | `a54e906ad37592e4309a4ce14899fae58df445010b4413b5f7e1dee2b570df83` |
 
 ## If the game is updated

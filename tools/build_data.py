@@ -78,9 +78,8 @@ FILLER = [
 # game's screens and these locations; see A.shown_level in lua/20_ap_bridge.lua.
 WEAPON_MAX_LEVEL = 5            # without Omega; Omega weapons go on to 10, which are not locations
 HERO_MAX_LEVEL = 20             # the game's normal-mode cap (HeroLevelConfig.NormalModeLevelCap) is not known yet
-# Raritanium totals (option raritanium_checks): "Raritanium: 25 collected", 50, ... Archipelago's own. The bridge adds
-# up each GainRaritaniumEvent's NewRaritanium (seen in the game: 1 or 2 a crystal), without the Raritanium
-# Archipelago gives. How much a whole playthrough gives is not measured yet, so these hold no item anyone needs.
+# Raritanium milestones use increases in GainRaritaniumEvent.TotalRaritanium,
+# excluding AP payouts. A full run has yet to be measured, so these hold no progression.
 RARITANIUM_STEP = 25
 RARITANIUM_MAX = 1000
 
@@ -143,6 +142,8 @@ def build(repo: Path) -> dict:
     visit_heroes = read_assignment(bridge, "A.VISIT_HEROES")
     story_steps = read_assignment(bridge, "A.STORY_STEPS")
     side_missions = read_assignment(bridge, "A.SIDE_MISSIONS")
+    disguise = read_assignment(bridge, "A.ROBOT_DISGUISE")
+    legacy_sets = read_assignment(bridge, "A.LEGACY_ARMOR_SETS")
     location_segment = read_assignment(camp_text, "C.LOCATION_SEGMENT")
     hub_start = read_assignment(camp_text, "C.HUB_START")
     hub_story = re.search(r'^C\.HUB_STORY\s*=\s*"([^"]+)"', camp_text, re.M).group(1)
@@ -215,6 +216,20 @@ def build(repo: Path) -> dict:
             "experimental": bool(loc.get("experimental")),
             "collectible": loc.get("collectible"),
         }
+
+    # Keep the old item and location IDs for existing rooms. The native set
+    # is called beginning_armor, but its three pieces are found in game.
+    for part, piece in disguise.items():
+        item = items_db["armor:" + part]
+        if item["id"] != piece["id"] or item["set"] != "beginning_armor":
+            raise SystemExit(f"Unknown Robot Disguise bundle for {part}")
+        locations["source:" + part] = {
+            "name": "Armor Pod: " + piece["name"], "kind": "armor_source",
+            "planet": None, "segment": None, "requires": [], "progression": False,
+            "filler_only": True, "experimental": True, "collectible": None,
+        }
+    legacy_sources = [lid for lid, loc in db["locations"].items() if loc["kind"] == "armor_source"
+                      and items_db[loc["armor"]]["set"] in legacy_sets]
 
     # The game uses nonconsecutive mission suffixes. Count distinct victories independently of play order.
     locations["objective:scarstu_pub"] = {
@@ -290,6 +305,8 @@ def build(repo: Path) -> dict:
             add(key, GADGET_NAMES[key], "gadget")
         elif cat == "armor" and it.get("randomizable") and not it.get("owned_from_start"):
             add(key, title_part(it["name"]), "armor", set=it["set"], findable=it.get("findable"))
+    for part, piece in disguise.items():
+        add("armor:" + part, piece["name"], "armor", set="beginning_armor", findable="pickup")
     for key, name in FILLER:
         kind = key.split(":")[1]
         add(key, name, "filler", currency=kind, amount=int(key.split(":")[2]))
@@ -338,6 +355,8 @@ def build(repo: Path) -> dict:
         "hub_story": hub_story,
         "story_steps": story_steps,
         "side_missions": side_missions,
+        "robot_disguise": sorted(disguise),
+        "legacy_armor_sources": sorted(legacy_sources),
         "start_kit": list(db["start_kit"]),
         "always_start": list(always_start),
         "locations": locations,

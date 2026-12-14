@@ -99,6 +99,7 @@ def main(argv=None):
     print(f"  story missions                    : {yes(2)}")
     print(f"  armor pieces                      : {yes(4)}")
     print(f"  AP shop removal handler           : {yes(8)}")
+    print(f"  AP armor pickup handler (Epic)    : {yes(16)}")
     print(f"  mission state / levels / travel   : {yes(0x100)} / {yes(0x200)} / {yes(0x400)}")
     config = sum(s[2][0] for s in scans)
     scene = sum(s[2][2] for s in scans)

@@ -35,14 +35,14 @@ class ArsenalRestoredWeapons(Toggle):
 
 
 class ArmorPods(DefaultOnToggle):
-    """Armor pods (pocket dimensions, Zurkie's challenges, the Lorb monk) send checks, and the armor pieces they
-    normally give become items. Their locations never hold an item anyone needs to progress."""
+    """Armor pods send checks and their pieces become items, including all three Robot Disguise pieces.
+    Armor checks never hold required progression. Physical pickup prevention is experimental on Epic."""
     display_name = "Armor Pods"
 
 
 class Collectibles(DefaultOnToggle):
-    """The 10 Spybots and 12 Lorbs send checks. RatchetRA has not confirmed their pickup events in the game yet, so
-    these locations only ever hold filler."""
+    """The 10 Spybots and 12 Lorbs send checks. These locations hold only filler
+    while pickup detection is being tested."""
     display_name = "Spybots and Lorbs"
 
 
@@ -55,6 +55,13 @@ class ShuffleHoverboots(DefaultOnToggle):
 class ShuffleMapOMatic(Toggle):
     """Put Map-O-Matic in the item pool. Leave off to receive it from Archipelago at the start."""
     display_name = "Shuffle Map-O-Matic"
+
+
+class RequireOmniglove(Toggle):
+    """Experimental. Require the AP Omniglove upgrade for Phantom Dash, wall panels and finishing
+    Nefarious City. The bridge requests removal of the free story copy. Swingshot and Rift Tether
+    remain available. Requires the matching bridge and APR1 helper."""
+    display_name = "Require AP Omniglove"
 
 
 class StoryObjectiveChecks(Toggle):
@@ -207,6 +214,7 @@ class RiftApartOptions(PerGameCommonOptions):
     collectibles: Collectibles
     shuffle_hoverboots: ShuffleHoverboots
     shuffle_map_o_matic: ShuffleMapOMatic
+    require_omniglove: RequireOmniglove
     story_objective_checks: StoryObjectiveChecks
     arena_checks: ArenaChecks
     shop_checks: ShopChecks

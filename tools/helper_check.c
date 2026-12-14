@@ -3,6 +3,7 @@
  * Freestanding like rando_give.dll itself: no C runtime, no imports. */
 #include "rando_give_core.h"
 #include "../native/ap_shop.h"
+#include "../native/ap_arena.h"
 
 void *memset(void *d, int c, unsigned long long n) {
 	u8 *p = d;
@@ -22,7 +23,7 @@ void *memcpy(void *d, const void *s, unsigned long long n) {
 }
 
 /* bit 0: rg_verify (items), bit 1: rg_verify_missions, bit 2: rg_verify_vanity (armor),
- * bits 8-10: rg_verify_v6 (mission state, levels, planetary travel), exactly as rando_give.dll's DllMain asks */
+ * bit 3: shop, bit 4: Epic arena pickup, bits 8-10: mission state, levels, travel */
 __declspec(dllexport) u32 hc_verify(u8 *base) {
 	rg_state s;
 	u32 r = 0;
@@ -38,6 +39,8 @@ __declspec(dllexport) u32 hc_verify(u8 *base) {
 	}
 	if (rg_verify_vanity(base)) {
 		r |= 4;
+		/* The offline image is mapped without relocations. */
+		if (ap_arena_verify(base, 0x140000000ull)) r |= 16;
 	}
 	r |= rg_verify_v6(&s) << 8;
 	return r;

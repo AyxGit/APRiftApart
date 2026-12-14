@@ -36,8 +36,9 @@ def main() -> int:
                 continue
             apworld.write(path, f"{WORLD.name}/{relative.as_posix()}")
         apworld.writestr(f"{WORLD.name}/archipelago.json", json.dumps({**manifest, **CONTAINER_FIELDS}, indent=4))
-    shutil.copy2(ROOT / "lua" / "20_ap_bridge.lua", DIST / "20_ap_bridge.lua")
-    print(f"wrote {target.relative_to(ROOT)} (world {manifest['world_version']}) and dist/20_ap_bridge.lua")
+    for name in ("08_ap_events.lua", "20_ap_bridge.lua"):
+        shutil.copy2(ROOT / "lua" / name, DIST / name)
+    print(f"wrote {target.relative_to(ROOT)} (world {manifest['world_version']}) and both Lua scripts")
     return 0
 
 

@@ -96,7 +96,7 @@ function Find-CommonGame {
 }
 
 Write-Host "APRiftApart installer (RatchetRA + Archipelago bridge)" -ForegroundColor Green
-foreach ($need in @("GAME_FOLDER\scripts\20_ap_bridge.lua", "GAME_FOLDER\rivet.toml", "helpers\steam\rando_give.dll",
+foreach ($need in @("GAME_FOLDER\scripts\08_ap_events.lua", "GAME_FOLDER\scripts\20_ap_bridge.lua", "GAME_FOLDER\rivet.toml", "helpers\steam\rando_give.dll",
                     "helpers\epic\rando_give.dll", "rac_rift_apart.apworld")) {
     if (-not (Test-Path (Join-Path $Here $need))) { Fail "this package is incomplete: $need is missing. Extract the whole zip first." }
 }

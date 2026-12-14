@@ -6,10 +6,242 @@ Use a local server for the steps below. The server's `/send` command can stand i
 Every step says what to do and what should happen. Note what actually happened, even when it matches. A "no" is just
 as useful as a "yes".
 
+## Epic 0.4.8 city round trip
+
+On December 13, 2026, a fresh local two-slot run used three starting coordinates, one
+Progressive Burst Pistol, both optional gadgets shuffled, shop and objective checks on,
+and DeathLink off. Relay was a second slot with no active player. All travel and combat
+inputs after the opening were from the player. See the [second run](#epic-mixed-weapon-retest)
+for the Omniglove and weapon XP tests.
+
+| Step | Observed result |
+|---|---|
+| Early `/ship` | One ship, closed cockpit. Jump, cancel and jump again produced two boarding signals. The native menu offered Corson V and Scarstu. Sargasso was absent. |
+| First Scarstu flight | Rivet and Clank landed. The entrance door closed on approach. The player entered, met the Zurkons, then walked out through the automatic exit. One Gastropub check, no arena win or Scarstu mission completion. The 10,000 Bolt payout added exactly 10,000. |
+| Controller return | Ratchet arrived on the city pad near (-99.18, 24.10, -161.64). One ship, no forced boarding. Two fresh jumps opened the cockpit twice. |
+| Search for Clank | Going straight to Ms. Zurkon left `OBJ_NEFCITY_START` active. Backtracking to the crank let the Bazaar scene run. The Bazaar sent 5,000 Bolts to Relay once. The city finish stayed open. |
+| Courtyard combat | At `CHK_NEFCITY_SKIDD_COURTYARD_COMBAT`, two bots ignored Ratchet at close range with enemy shuffle off. Restart Last Checkpoint restored attacks at the same objective. Both sides of the restart had five checks, six receipts and zero deaths. The fight then advanced. References `11FE0372` and `780E3B70`. |
+| Phantom | Before the scene the bridge had seen grapple and Rift Tether. Immediately after `OBJ_NEFCITY_SKIDD_GETGLOVE_COMPLETE` started, `GadgetItemAddedEvent` reported type 2983765807 on the same inventory seen at the courtyard. RatchetRA mapped it to `gdgt_versaglove_item`. No AP receipt. The player confirmed Dash and wall-running. Subsequent loads repeated the inventory event. |
+| Progressive XP | With 3x weapon XP and one copy, the bridge reset gains while active. After the restart, the scan took long enough for XP to reach 12,846 before the bridge restored zero. No level-up or AP level check occurred. A local server test copy raised the cap to 2 with XP still zero and no new check. The XP lock during reload failed. |
+| Multipliers | Compared 16 loaded economy records against the pre-seed snapshot. Both normal and challenge fields matched 2x Bolts, 3x weapon XP and 2x hero XP. Raritanium was unchanged. Actual per-kill rates need a controlled comparison. |
+
+For a fresh `require_omniglove: true` test, choose a placement that withholds the upgrade
+until after the Phantom. Verify Swingshot and Rift Tether before and after the scene.
+Try Dash and a wall panel separately. Leave via `/ship`, reload and return to the objective.
+Receive one AP upgrade and repeat both inputs. Check for one delivery and one city finish.
+Repeat with the upgrade received before the scene. The helper acknowledges a removal request
+without proving which abilities the game still permits. Keep this option experimental.
+
+## Epic mixed weapon retest
+
+The next run used a full Epic restart and a new two-slot seed. The Burst Pistol had one
+Progressive copy and the Enforcer had two. Relay held the Omniglove. The clean launch
+restored the pistol name. The Enforcer starting item sent its owned shop check once.
+The city crank led to the Bazaar normally and the Bazaar sent one reward to Relay.
+
+The player saw Omniglove with two of three features before the Phantom, with no Dash.
+The game can display the base glove before the `gdgt_versaglove_item` event. Record actual
+abilities separately from the name in the menu.
+
+Four Burst Pistol awards during the scan totaled 2,598 XP. When the scan completed,
+the bridge reset that weapon to zero. The shared weapon multiplier stayed active.
+The cap can still leak XP before the inventory is available. A startup timeout also
+doubled one Bolt rate twice. The field was corrected to 2x and all 16 records matched
+the baseline again. The package now saves the intended rate before writing it.
+
+With the early ship unused, enemies attacked normally. After a switch in the courtyard,
+the pistol dropped from 620 XP to zero while the Enforcer kept 10,998. The Enforcer
+reached level 2 at 29,184 XP. Its one server check delivered Progressive RYNO 8.
+The separate Hero Level 2 check paid 50 Raritanium. After both weapons reached their caps,
+all 16 economy records showed zero for both weapon rates. The game still reported XP
+gains during the scan. The next build drops that shared pause and keeps the per-weapon
+correction. Verify cap behavior during the scan again, especially just after a death.
+
+The first automatic Phantom removal failed. The hook refused a redundant gadget listener
+at the 64 event callback limit. Replaying the observed grant through the guard triggered
+one removal. The player confirmed Dash was gone. The slot still had three checks and
+eight receipts. Simulating Relay's first city Gold Bolt sent the placed Omniglove as
+receipt nine. The player confirmed Dash and wall-running, and the upgrade survived a
+checkpoint reload. Wall-running during the removal window remains unverified.
+
+The next build uses RatchetRA's fresh gadget observation and shares duplicate pickup
+and purchase callbacks. The full Lua replay saved 11 slots. On a fresh launch check
+`rivet.log` for `event callback slots saved` and any refused subscription. Repeat the
+scene with the AP item withheld, without triggering removal manually.
+
+### Epic arena and armor
+
+The Gastropub meeting sent 50 Raritanium. A1's first loss recorded a death and no check.
+Hero Level 3 sent 5,000 Bolts to Relay during the retry. The next three server checks were
+Robot Pirate Boots (5,000 Bolts), Distinct Win 1 (1,000 Bolts) and Distinct Win 2 (2,500 Bolts).
+The server and client agreed on 14 checks and 16 receipts after A2.
+
+The player kept the original boots as well. The game reported ownership of bundle
+`9CBC9C624BF57A98`, with no corresponding inventory entry or AP receipt. The armor helper
+was enabled with zero calls and zero events. RatchetRA detected ownership by polling
+about 12 seconds before the A1 completion event. The next build handles the reverse
+order in Lua tests. If AP grants the boots first, a finished A1 records the armor check
+once even when the scan sees no change.
+
+The experimental Epic helper adds APB1 for the physical `PickupVanity` path. The offline
+game image matched. A simulated pickup withheld only the intended boots and passed other
+armor and other actors through. Altering the callback or its class entry disabled installation.
+The earlier live run used the previous helper. Verify APB1 on a separate test save.
+
+1. Install the matching Epic helper and Lua bridge with the game closed. Use a fresh slot
+   with armor and arena checks enabled, and withhold the AP boots.
+2. At Scarstu, check `/report` for `Scarstu boots guard armed` and record the counter.
+   Losing A1 should leave the armor check, distinct wins and counter unchanged.
+3. Win A1. Confirm that the counter increases, the boots stay locked and the next
+   challenge starts. Expect one armor location and one distinct arena win. If the
+   counter stays at zero, capture the log and verify ownership before claiming success.
+4. Reload and replay A1. Confirm no duplicate checks and no free boots. Receive the
+   placed AP boots, equip them, and reload. They should remain available.
+5. Test a second seed with the boots received before A1. The win should still check
+   both locations. With armor checks off, verify the original boots are granted normally.
+
+### Epic cockpit after Scarstu
+
+On December 13, the mixed weapon run finished Scarstu before Nefarious City. The
+Scarstu story check sent Blizar Prime coordinates to **Relay**. The local slot had
+the three starting coordinates and Ardolis. The game activated `MIS_SAV_01` and
+`MIS_BLIZAR` together and offered both flights anyway. Savali's first visit belongs
+to Ratchet and Blizar Prime's to Rivet.
+
+For one boarding, changing only the two `ShowInMenu` flags reduced the five rows to
+Corson V, Scarstu Debris Field and Ardolis. Both flags were restored and read back.
+Both opening objectives remained active. There were 15 checks and 16 receipts throughout.
+This tested the native display. The automatic filter was added afterward.
+
+Repeat with the packaged Epic bridge. Check `/report` for the cockpit filter. Receive
+one missing set of coordinates, close and reopen the menu and confirm only its route
+returns. Verify the selected row reaches the intended planet, including after a save
+reload. Test the other planet separately and keep the first city exit available.
+
+### Epic city finale and locked Sargasso
+
+| Step | Observed result |
+|---|---|
+| Juggernaut fight | The game moved Ratchet to Savali and back during `nefcity_1`. Savali stayed locked. No check or receipt. The city mission then reached the hacking console. |
+| First Glitch terminal | At `CHK_HAX_09` the player controlled Glitch with no AP receipt, no observed Glitch grant and no corresponding entry in the bridge inventory. The player reported idle enemies. Two hits at the next combat checkpoint took internal health from 300 to 250 to 200 while the HUD showed 67/100. |
+| Skip Puzzle | Advanced the hack and returned to the city tower with 15 checks, 16 receipts and four deaths. No Glitch grant appeared in the captured gadget events through the return to the ship. DeathLink was off. No natural death or remote kill was tested. |
+| City completion | The second city story check awarded Progressive Headhunter. Its owned shop check sent 50 Raritanium to Relay. Totals reached 17 checks and 17 receipts. |
+| Automatic trip | With Sargasso locked, the story loaded `CHK_TRANSITION_TO_SARG` then `CHK_SARG_01_LEGACY_START`. The bridge requested a return during the intro. The planet changed to Nefarious City while the checkpoint was still Sargasso's and the hero was falling near (153, -101, -333). |
+| Recovery | Ratchet reached `CHK_NEFCITY_SHIP` near (-104, 29, -160) and continued to the train station. Four deaths, 17 checks, 17 receipts. Sargasso's opening objective was active, with no Sargasso access, completed visit or location check. |
+
+The revised bridge waits through the Sargasso intro checkpoint. The [Lua replay](tests/test_travel.py)
+holds the scene for 5,500 frames before `CHK_SARG_01_LEGACY_START_POSTCINE` and checks for
+one return. Repeat in game with coordinates withheld. Verify no fall, return to Ratchet,
+working combat and no Sargasso check. Receive the coordinates, then board, fly back and
+verify Rivet and Clank can continue. Also test having the coordinates before the city finale.
+
+At the next Glitch terminal, compare `/audit`, the gadget event and the ability to start
+before and after an AP delivery. The hero actor still reported the name Ratchet during
+the first hack. Record the active checkpoint, hero handle and health together. With
+DeathLink enabled, verify one natural death, one incoming death after respawn and no echo.
+
+### Epic Nefarious City collectibles
+
+The same run continued after the return to the city. The game and server agreed on
+20 checks and 18 receipts after the first three pickups below.
+
+| Pickup | Game observation | Server result |
+|---|---|---|
+| Factory Gold Bolt | `Nefarious City 1` mapped to `goldbolt:01` | Progressive Enforcer to Relay |
+| Factory Spybot | `RYNOPlayPickedUpEvent` and `RYNOScriptPickupEvent` both reported `RynoId=0` | One Spybot #1 check and one local payout of 150 Raritanium |
+| Second Gold Bolt | `Nefarious City 3` mapped to the next eligible location, `goldbolt:02` | Viceron coordinates to Relay |
+| Pocket dimension Robot Mask | Robot Disguise showed 1/3, and the helmet was equippable. The game mapped `ARMOR_ROBOTDISGUISE_SET` to `beginning_armor`. Only the head bundle was owned. | No matching location in this seed, no check, no receipt. The armor helper reported zero calls. |
+| Remaining city Gold Bolt | `Nefarious City 2` mapped to `goldbolt:03` | Progressive Shatterbomb to Relay. All three city checks sent once, 21 checks and 18 receipts. |
+
+With Raritanium checks disabled, the bridge reported 78 when the game reported 34.
+The native totals went from 22 to 23, 24, 25, 30, 31 and 34. Adding the corresponding
+subtotals of 1, 2, 3, 8, 9 and 12 counted many crystals repeatedly. The Spybot payout
+did not raise the native total. The [Lua replay](tests/test_lua_bridge.py) credits the
+increases and reaches only the 25 milestone. Retest with milestones enabled, including
+a purchase, checkpoint restart and reconnect. Use a fresh run for a clean count.
+
+### Robot Disguise pickup test
+
+New seeds with `armor_pods` have 24 armor locations. The Robot Mask, Robot Disguise
+Chest and Robot Disguise Boots each have one location and one shuffled item. Six
+Punk and Reaver entries had no observable pickup and are omitted on new slots.
+The three new pods hold filler until their triggers are verified. A two-player
+generation put the Galactic Ranger Helmet in Ayxia's Robot Mask pod and Ayxia's
+Robot Mask in Relay's Carbonox Advanced Chest pod.
+
+On Epic startup the helper reported APB1 ready and the armor table contained
+24 bundles. The Robot Mask, Robot Pirate Boots and Galactic Ranger Helmet were
+all listed, unowned and unchecked at profile selection. The one opening check
+was the Enforcer shop slot from starting equipment. This is the baseline for
+the next live test. Table registration alone does not establish pickup prevention.
+
+1. Restart the game with the matching Epic helper and bridge. Use a new profile and
+   a new room with the mask in another player's world. Leave that location unchecked.
+2. Open the Nefarious City pod. Verify the pod disappears, the exit works, one
+   location checks and the server sends its placed item. In `/report`, expect
+   `Robot Mask - pod checked yes, AP received no, pickup intercepted`.
+   An inventory poll or an equippable mask at this point is a failed interception.
+3. Check the armor menu again after reloading. Have the other player send the mask.
+   Confirm it becomes equippable once, with no additional location check.
+4. Repeat with AP delivery first. Receiving the piece should leave the pod unchecked.
+   Check the chest and boots separately. With armor off, expect normal pickups.
+
+### Epic early Ardolis
+
+After the city and the first Scarstu visit, the ship offered Ardolis with coordinates
+and without AP Hoverboots or Map-O-Matic. Ratchet reached `CHK_ARD_START` and the opening
+scene advanced to `OBJ_ARD_START`. Landing left counts at 21 checks and 18 receipts.
+Clank appeared detached. The active Clank actor stayed at (20.11, 3.34, 26.74) as
+Ratchet reached the pirate caves. Check movement, dialogue and interaction separately.
+
+The player cleared the boost ramp after `CHK_ARD_BARRACKS_COMPLETE` with precise
+movement and no Hoverboots. The game advanced through `OBJ_ARD_SAVE_PIERRE_CINE`
+to `OBJ_ARD_SAVE_PIERRE` at `CHK_ARD_DOCKS`. No check fired for starting the
+rescue. Keep the Hoverboots requirement for standard generation so a seed never
+requires that jump. A player who reaches an objective early can still earn its check.
+
+Hero Level 5 and Ardolis First Story Mission each sent 10,000 Bolts to Relay.
+The latter fired exactly once when the docks fight ended and the game advanced
+from `OBJ_ARD_SAVE_PIERRE` to `OBJ_ARD_SAVE_PIERRE_BOLTCRANK`, before turning
+the crank. Totals reached 24 checks and 19 receipts. The second story and
+Map-O-Matic checks stayed open. The old top-right notices were difficult to
+read. Replaying both identical sends in the packaged scripts produced two
+three-second center notices, with no overlap. Confirm readability in game.
+
+After freeing Pierre at `CHK_ARD_PIERRE_FREE`, the player used `/ship` to reach
+`CHK_NEFCITY_SHIP`, then flew back to Ardolis. Ratchet landed at `CHK_ARD_START`.
+The purple warp pad near the landing area returned him to `CHK_ARD_DOCKS_TELEPORTER`
+without Hoverboots or another jump over the gap. The active objective stayed
+`OBJ_ARD_HUB_COMPLETE`. The first story check remained recorded, the second
+story and Map-O-Matic checks stayed open, and totals held at 24 checks,
+19 receipts and four deaths. This verifies the return after freeing Pierre.
+An ordinary route from the docks back to the ship remains unverified.
+
+Hero Level 4 sent Robot Pirate Chest as item 19. The native grant confirmed one
+frame later. The chest's own location remained unchecked after the reload.
+
+The capped level 2 Enforcer reached 53,605 XP and stayed there after reloading.
+The original reader rejected slot bytes `EA 03 13 3E`. The low half matched the
+original weapon event (1002). A read-only comparison recovered the exact XP from
+the hero's verified Enforcer record. The recorded level 2 floor was 29,184.
+The logs show the leak began in the city, where XP reached 41,497. After a
+backup, a session-only test enabled the new reader for this Enforcer. The
+existing cap loop corrected 53,605 to 29,184. The inventory readback matched,
+with no level 3 check. A separate RYNO 8 gain of 22,300 XP during a scan
+returned to zero after the inventory was available again.
+
+Reloading at the barracks restored 53,605 from the checkpoint. The cap reapplied
+after the inventory scan. At that point the slot read 1002 with no extra high bytes,
+so the original reader also worked. The next 14 combat corrections removed a total
+of 14,375 XP from the Enforcer and left its level 2 check as its only level check.
+This confirms recovery of a padded record and ordinary combat on a clean record.
+Retest sustained combat while the extra bytes are present and a level boundary
+during a scan.
+
 ## Before you start
 
 1. Install everything as the [setup guide](worlds/rac_rift_apart/docs/setup_en.md) says: rivet_hook, RatchetRA's full
-   release, `lua/20_ap_bridge.lua` and `rac_rift_apart.apworld` from the same release.
+   release, `lua/08_ap_events.lua`, `lua/20_ap_bridge.lua` and `rac_rift_apart.apworld` from the same build.
 2. Make a YAML for session A, in Archipelago's `Players` folder:
 
    ```yaml

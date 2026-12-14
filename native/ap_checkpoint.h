@@ -1,7 +1,7 @@
 /* Epic 3.630.1.0 only. The pause menu checks the save manager, requests
  * its CURRENT checkpoint, and only then emits UIOptionsRestartCheckpointEvent.
  * The bridge supplies an expectation for comparison, never a destination.
- * Uses the last free words before RatchetRA's armor table at 0x180. */
+ * Uses the words before the arena guard at 0x174. */
 #define CP_MAGIC    0x15cu
 #define CP_REQ      0x160u
 #define CP_DONE     0x164u

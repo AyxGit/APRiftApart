@@ -22,7 +22,7 @@ DIST = ROOT / "dist"
 RELEASE = "v0.75"
 STEAM_HELPER_SHA256 = "8055703e7dd7f48e16aa5a081d6795c15d515a52802bd0d70aafe88b54640744"
 SHOP_HELPERS = {
-    "epic": "79bc74b63e8181d65f67ae1e38ea4e4147871df882923571a5e262bffe76f3dc",
+    "epic": "aab6a6d7252b0ebe566f0a75b23f2a5ea27d25a45298ddb36e22b44dfbab3ace",
     "steam": "a54e906ad37592e4309a4ce14899fae58df445010b4413b5f7e1dee2b570df83",
 }
 LEFT_OUT = {"GAME_FOLDER/rando_companion/RandoCompanion.ps1", "GAME_FOLDER/rando_companion/Start-Companion.bat"}
@@ -83,7 +83,8 @@ def main() -> int:
     for name, data in files.items():
         if name.startswith("GAME_FOLDER/") and name not in LEFT_OUT and name != "GAME_FOLDER/rando_give.dll":
             out[name] = data
-    out["GAME_FOLDER/scripts/20_ap_bridge.lua"] = (DIST / "20_ap_bridge.lua").read_bytes()
+    for name in ("08_ap_events.lua", "20_ap_bridge.lua"):
+        out[f"GAME_FOLDER/scripts/{name}"] = (DIST / name).read_bytes()
     for store, digest in SHOP_HELPERS.items():
         helper = (ROOT / store / "rando_give.dll").read_bytes()
         if sha256(helper) != digest:

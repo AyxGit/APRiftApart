@@ -2,7 +2,7 @@ APRiftApart {version}: Ratchet & Clank: Rift Apart for Archipelago
 https://github.com/AyxGit/APRiftApart
 
 This download holds everything except rivet_hook:
-  GAME_FOLDER\           RatchetRA {ratchetra} (MegaRay, MIT) with the Archipelago bridge (scripts\20_ap_bridge.lua)
+  GAME_FOLDER\           RatchetRA {ratchetra} (MegaRay, MIT) with 08_ap_events.lua and 20_ap_bridge.lua in scripts
   helpers\steam\         RatchetRA's rando_give.dll with AP shop support for Steam
   helpers\epic\          the same helper built for the Epic Games Store version
   rac_rift_apart.apworld the Archipelago world
@@ -18,6 +18,9 @@ TRAVEL
   On a USB DualSense hold L1 + R1 + L2 + R2 + Create. Release before repeating.
   This loads the city ship checkpoint and can autosave. Jump at the ship prompt if needed.
   You can leave the Gastropub through the weapons-check door after the first meeting.
+  On Epic the experimental cockpit filter hides routes without coordinates. Reopen the
+  menu after a delivery. Steam can still show locked routes. If the city finale takes
+  you to a locked Sargasso, wait for the story scene and the return to the city.
   For a wrong landing, stay still and use /stuck with an optional note. Keep the
   game open. The client prints the local log path and a reference to share with Codex.
   If a confirmed opening checkpoint leaves you on the pad, the bridge requests
@@ -52,7 +55,7 @@ The setup guide (YAML, options, troubleshooting) is in the apworld's docs and on
 https://github.com/AyxGit/APRiftApart/blob/main/worlds/rac_rift_apart/docs/setup_en.md
 
 UNINSTALL
-  Delete from the game folder: the *_rando_*.lua files, enemy.lua and 20_ap_bridge.lua in scripts,
+  Delete from the game folder: the *_rando_*.lua files, enemy.lua, 08_ap_events.lua and 20_ap_bridge.lua in scripts,
   rando_give.dll, and rivet.toml (or put back the one in APRiftApart_backup). Delete
   rac_rift_apart.apworld from Archipelago's custom_worlds folder. RatchetRA's progress and repair
   backups are in rando_companion\randomizer_saves. Uninstalling does not reverse in-game changes.

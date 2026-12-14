@@ -79,6 +79,10 @@ def included(world: RiftApartWorld, info: LocationInfo) -> bool:
     if info.kind == "hero_level":
         return info.level <= world.options.hero_level_checks.value + 1
     if info.kind == "armor_source":
+        if info.key in data.LEGACY_ARMOR_SOURCES:
+            return bool(world.options.armor_pods) and not world.robot_disguise
+        if info.key.removeprefix("source:") in data.ROBOT_DISGUISE:
+            return bool(world.options.armor_pods) and world.robot_disguise
         return bool(world.options.armor_pods)
     if info.kind == "vendor":
         return bool(world.options.shop_checks)

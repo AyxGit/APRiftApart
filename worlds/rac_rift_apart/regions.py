@@ -5,8 +5,9 @@ The model is RatchetRA's planet shuffle ("hub") mode (03_rando_campaign.lua):
 * The game is a set of visits: one planet's story for one trip there (Sargasso, Savali and Zurkie's have two).
 * A visit can be played once you hold its planet's Coordinates, the visits it follows are done, and you have what it
   requires. The prologue, Nefarious City and Zurkie's Battle Arena have starting coordinates.
-* Generation still expects the city to be finished. The early ship experiment required live intervention.
-* A visit's story hands out story abilities (Phantom Dash from Nefarious City, the Hurlshot from Torren IV).
+* Generation still expects the city to be finished before relying on other planets.
+* The optional AP Omniglove replaces the story source of Dash and wall-running. The city can be
+  entered without the upgrade. Its completion event then waits for it.
 * The final battle needs every other visit done.
 
 Gold Bolts, story missions and side activities belong to a visit. Armor pods and Spybots can be anywhere, so they
@@ -58,10 +59,13 @@ def before_finale() -> list[str]:
     return [visit_event(seg["id"]) for seg in data.SEGMENTS if seg["kind"] != "finale"]
 
 
-def requirement_names(requires) -> tuple[list[str], list[str]]:
+def requirement_names(requires, require_omniglove: bool = False) -> tuple[list[str], list[str]]:
     """Split a requires list into item names and visit-complete events."""
     names, events = [], []
     for req in requires:
+        if require_omniglove and req in ("ability:phantom_dash", "ability:wallrun"):
+            names.append(ITEMS["omniglove"].name)
+            continue
         if req.startswith("ability:"):
             ability = req.split(":", 1)[1]
             if ability in STARTING_ABILITIES:
@@ -81,7 +85,7 @@ def visit_rule(world: RiftApartWorld, seg: dict) -> Rule:
         needed = before_finale()
         return lambda state: state.has_all(needed, player)
 
-    names, events = requirement_names(seg["requires"])
+    names, events = requirement_names(seg["requires"], bool(world.options.require_omniglove))
     events += [visit_event(after) for after in seg["after"]]
     if seg["id"] not in (data.HUB_STORY,) and seg["kind"] != "intro":
         events.append(visit_event(data.HUB_STORY))
@@ -107,6 +111,8 @@ def create_regions(world: RiftApartWorld) -> None:
         else:
             done = RiftApartLocation(player, f"Finish {region.name}", None, region)
             done.place_locked_item(RiftApartItem(visit_event(seg["id"]), ItemClassification.progression, None, player))
+            if seg["id"] == data.HUB_STORY and world.options.require_omniglove:
+                add_rule(done, lambda state: state.has(ITEMS["omniglove"].name, player))
         region.locations.append(done)
 
     late = before_finale()
@@ -127,7 +133,12 @@ def create_regions(world: RiftApartWorld) -> None:
             if info.weapon:
                 add_rule(location, lambda state, name=ITEMS[info.weapon].name: state.has(name, player))
         else:
-            names, events = requirement_names(info.requires)
+            names, events = requirement_names(info.requires, bool(world.options.require_omniglove))
+            # Keep the Bazaar and the first observed bolt reachable. Until the other
+            # pickups and shop unlocks are verified, never require them to find the glove.
+            if (world.options.require_omniglove and info.segment == data.HUB_STORY
+                    and info.key not in ("planet:nefarious_city", "goldbolt:01")):
+                names.append(ITEMS["omniglove"].name)
             if world.options.arena_checks or world.independent_checks:
                 # Five distinct challenges per cup. The game opens Silver on the second visit and
                 # Gold after Viceron. Keep the original cup logic for older slots.

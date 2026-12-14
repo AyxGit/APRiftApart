@@ -1,6 +1,6 @@
 -- APRiftApart: the Archipelago bridge for RatchetRA (rivet_hook, Lua 5.4).
 --
--- Put this file in <game folder>\scripts next to RatchetRA's scripts. rivet_hook loads scripts in name order, so it
+-- Put this file and 08_ap_events.lua in <game folder>\scripts next to RatchetRA's scripts. rivet_hook loads scripts in name order, so it
 -- runs after RatchetRA's 01-17 files. Installing it turns RatchetRA into an Archipelago game:
 --
 --   * The seed waits for the Archipelago client. With seed = "random" in 04_rando_settings.lua, RatchetRA's
@@ -93,6 +93,7 @@ end
 
 local R, DB, GEN = RANDO, RANDO_DATA, RANDO_GEN
 if not (R and DB and GEN and R.collect and R.grant and GEN.generate and rando_use_seed) then
+  if AP_finish_event_setup then AP_finish_event_setup() end
   log("RatchetRA's scripts are not loaded: the Archipelago bridge is off")
   function ap_status() return "protocol=" .. A.PROTOCOL .. ";state=no_ratchetra" end
   return
@@ -108,12 +109,23 @@ A.gen_error = nil        -- why RatchetRA could not make the seed
 -- The inventory scan is needed for XP tracking too. Keep its diagnostic in
 -- rivet.log without announcing it as an upgrade or suppressing real rewards.
 A.original_say = A.original_say or R.say
+local item_notice, show_notice
+local function hud_length(text) return (utf8 and utf8.len(text)) or #text end
+local CORNER_LIMIT = 28
 function R.say(text, opts)
   if type(text) == "string" and (not RANDO_SEED or RANDO_SEED.ap) and
       (text:match("^Randomizer: Omega ready %- %d+ weapons found$")
        or (A.options.omega_weapons == false and text:match("^Randomizer: %d+ weapons found, Omega not trusted yet"))) then
     log(text)
     return
+  end
+  -- Older AP location, level and shop messages also request the corner.
+  -- Queue long ones alongside receipts so the next delivery cannot cover them.
+  if type(opts) == "table" and opts.type == "corner" and type(text) == "string" and item_notice
+      and hud_length(text) > CORNER_LIMIT and (text:match("^Archipelago: ") or text:match("^AP: ")
+      or text:match("^Ms%. Zurkon: ") or text:match("^DeathLink: ")) then
+    item_notice(text, false, opts.duration)
+    return show_notice()
   end
   return A.original_say(text, opts)
 end
@@ -160,6 +172,73 @@ end
 -- RatchetRA v0.75 picks Ratchet at Zurkie's first landing. That leaves Rivet's dialogue playing
 -- without Clank. Override only the AP seed's copy of the visit. tools/build_data.py reads this table too.
 A.VISIT_HEROES = { scarstu_1 = "rivet" }
+-- The Epic VanitySetConfig for ARMOR_ROBOTDISGUISE_SET calls this set
+-- "beginning_armor". Only the mask was owned after the Nefarious City pod.
+-- tools/build_data.py reads these tables when assigning stable AP IDs.
+A.ROBOT_DISGUISE = {
+  beginning_armor_head  = {name="Robot Mask",           id="9827564FE7B8F06F"},
+  beginning_armor_torso = {name="Robot Disguise Chest", id="A518FE7359C380A0"},
+  beginning_armor_legs  = {name="Robot Disguise Boots", id="8FF06EEE40BD44F3"},
+}
+A.LEGACY_ARMOR_SETS = { punk_armor=true, reaver_armor=true }
+local disguise_parts = GEN.sorted_keys(A.ROBOT_DISGUISE)
+local function configure_armor(seed)
+  if not seed.armor or not A.options.robot_disguise then return end
+  local armor = RANDO_ARMOR
+  for _, part in ipairs(disguise_parts) do
+    local piece = A.ROBOT_DISGUISE[part]
+    local key, lid = "armor:"..part, "source:"..part
+    local item = DB.items[key]
+    assert(item and item.id==piece.id and DB.real_items[key].id==piece.id, "unexpected Robot Disguise data")
+    item.name = piece.name
+    DB.locations[lid] = {kind="armor_source", armor=key, name="Armor Pod: "..piece.name,
+                         holds="filler", progression=false, requires={}, trigger="armor_source"}
+    seed.locations[lid] = {in_logic=false}
+    if not armor.SOURCE_OF[key] then armor.PIECES[#armor.PIECES+1] = key end
+    armor.SOURCE_OF[key] = lid
+  end
+  -- These six pre-owned bundles have no collectible source in the v0.75
+  -- armor table. Older AP slots retain their original catalog.
+  for key,lid in pairs(armor.SOURCE_OF) do
+    if A.LEGACY_ARMOR_SETS[DB.items[key].set] then seed.locations[lid] = nil end
+  end
+  seed.ap.robot_disguise = true
+end
+
+-- RatchetRA refunds a repeated interception by granting the native piece.
+-- An AP pickup can only send a check. Its piece comes through ap_receive.
+do
+  local armor = RANDO_ARMOR
+  if armor and armor.on_event then
+    -- A checkpoint can restore a pod after AP has accepted its check. Keep
+    -- withholding the native piece until the slot has also received it.
+    local desired = armor.desired
+    function armor.desired()
+      local out = desired()
+      if not (A.ready() and RANDO_SEED.armor)
+          or (R.config and R.config.armor_intercept == false) then return out end
+      local s = R.state
+      for _, key in ipairs(armor.PIECES) do
+        local lid = armor.SOURCE_OF[key]
+        if lid and s.collected[lid] and RANDO_SEED.locations[lid] and not s.inventory[key]
+            and not (s.armor_baseline or {})[key] then
+          out[#out+1] = DB.items[key].id:upper()
+        end
+      end
+      return out
+    end
+    local original = armor.on_event
+    function armor.on_event(bundle, what)
+      local key = armor.BY_ID[bundle]
+      if RANDO_SEED and RANDO_SEED.ap then
+        local lid = key and armor.SOURCE_OF[key]
+        if not (A.ready() and RANDO_SEED.armor and lid and RANDO_SEED.locations[lid])
+            or R.state.collected[lid] then return end
+      end
+      return original(bundle, what)
+    end
+  end
+end
 local generate = GEN.generate
 function GEN.generate(seed_text, user, preset, yield)
   seed_text = tostring(seed_text or "")
@@ -174,6 +253,7 @@ function GEN.generate(seed_text, user, preset, yield)
   local seed, err, more = generate(seed_text, merged, preset, yield)
   if seed then
     seed.ap = { bridge = A.VERSION }
+    configure_armor(seed)
     seed.start = { items = {}, always = {}, bolts = 0, raritanium = 0 }
     for _, visit in ipairs((seed.hub and seed.hub.destinations) or {}) do
       visit.hero = A.VISIT_HEROES[visit.id] or visit.hero
@@ -290,18 +370,23 @@ end
 -- Hold only the HUD messages while shopping. Item delivery and DeathLink
 -- continue normally. Drop old messages when a different run starts.
 local notices, next_notice, vendor_load = {}, 0, nil
-local function item_notice(text)
-  notices[#notices+1] = {state=R.state, text=text}
+item_notice = function(text, routine, minimum)
+  -- Center wraps the message and leaves the bottom tutorial prompt alone.
+  -- The native center slot ignores the separate 'sub' field.
+  local length = hud_length(text)
+  local kind = routine and length <= CORNER_LIMIT and "corner" or "center"
+  local duration = math.max(minimum or 0, length > 66 and 5 or length > 38 and 4 or 3)
+  notices[#notices+1] = {state=R.state, text=text, kind=kind, duration=duration}
   A.trace("item notice", text)
 end
-local function show_notice()
+show_notice = function()
   if vendor_load ~= (R.loads_seen or 0) then vendor_load = nil end
   if R.loading or vendor_load or not rivet.scene_ready() then return end
   while notices[1] and notices[1].state ~= R.state do table.remove(notices, 1) end
   if not notices[1] or rivet.time() < next_notice or A.state_name() ~= "ready" then return end
-  R.say(notices[1].text, {type="corner", duration=3})
-  table.remove(notices, 1)
-  next_notice = rivet.time() + 3
+  local n = table.remove(notices, 1)
+  R.say(n.text, {type=n.kind, duration=n.duration})
+  next_notice = rivet.time() + n.duration
 end
 
 function A.deliver(key, from, index, name)
@@ -310,7 +395,8 @@ function A.deliver(key, from, index, name)
   if type(from) == "string" and from ~= "" then
     received = function(label, detail)
       local item = (type(name) == "string" and name ~= "") and name or label
-      item_notice("Received " .. item .. " from " .. from .. (detail and (" - " .. detail) or ""))
+      local currency = detail == "payout queued"
+      item_notice("Received " .. item .. " from " .. from .. (detail and not currency and (" - " .. detail) or ""), currency)
     end
   end
   A.trace("item", index, tostring(key), "from", tostring(from))
@@ -448,8 +534,8 @@ end
 -- showed the old way, holding XP only after a level-up past the cap, let that level-up through, and the game keeps a
 -- level it showed even when its XP is written back). Locking from the start of the level, a rollover needs a whole
 -- level's XP between two looks. If one happens anyway, the XP goes back to where the capped level began and its level
--- check still waits for the copy. Without the Omega module's records (or with their layout not trusted) nothing is
--- written: weapons then level as normal and only the level checks wait for the copies.
+-- check still waits for the copy. During an inventory rebuild the per-weapon lock cannot run.
+-- Each weapon's record is corrected separately, including damage after a switch.
 A.CAP_EVERY = 10                 -- frames between looks at capped weapons
 A.caps = { writes = 0, error = nil }
 
@@ -488,10 +574,30 @@ function A.xp_access()
   if O.inv.route == "type data" and not O.inv.hero_owned then return nil, "weapon records not owned by the hero" end
   return O
 end
+-- Epic Ardolis: the Enforcer's slot bytes were EA 03 13 3E. The first
+-- two bytes matched its WeaponAddedEvent (1002). Reading all four made
+-- v0.75 reject the record even as its XP matched every award. Only accept
+-- this case for an AP weapon in the hero's verified GameWeaponItem list.
+local function padded_xp_holder(O, w)
+  local inv, name = O.inv, w:sub(8)
+  local rec = inv and inv.records and inv.records[name]
+  if not (rec and rec.class == "GameWeaponItem" and inv.route == "type data" and inv.hero_owned
+      and O.ddl_layout and O.ddl_layout.verified and O.REL.xp == 16 and O.REL.itemid == 12
+      and A.ready() and not R.loading and A.progressive() and R.state.inventory[w] and A.copies(w) > 0)
+      then return nil end
+  local text = rivet.read(string.format("%X",rec.id_at),20)
+  local data = text:gsub("%s",""):gsub("%x%x",function(h) return string.char(tonumber(h,16)) end)
+  if #data ~= 20 then return nil end
+  local id, count, slot, high, xp = string.unpack("<I8I4I2I2I4",data)
+  if string.format("%016X",id) ~= O.ID_OF[name] or count ~= 1 or high == 0
+      or slot < 1001 or slot > 1099 or xp == 0 or xp > O.XP_MAX then return nil end
+  return {w=name, rec=rec, xp=xp}
+end
 function A.read_xp(w)
   local O = A.xp_access()
   if not O then return nil end
   local ok, h = pcall(O.xp_holder, w:sub(8))
+  if ok and not h then ok, h = pcall(padded_xp_holder, O, w) end
   if ok and h and tonumber(h.xp) then return h.xp, h, O end
   return nil
 end
@@ -519,6 +625,37 @@ function A.lock(w)
     return true
   end
   return false
+end
+
+-- Damage can arrive after a weapon switch. Use the award's own weapon name.
+-- Read the live record on the next game frame, outside the event callback.
+function A.on_weapon_xp(fields)
+  if not (fields and A.ready() and A.progressive()) then return end
+  local w = A.weapon_key(fields.WeaponName)
+  if not w or A.copies(w) == 0 then return end
+  local cap, st = A.cap(w), A.wxp(w)
+  local locked = cap and st.level >= cap
+  A.trace("weapon XP", w, fields.Amount, "total", fields.CareerAmount,
+      "level", st.level, "cap", cap or "none", locked and "locked" or "earning")
+  if locked then
+    A.caps.pending = A.caps.pending or {}
+    A.caps.pending[w] = R.state
+  end
+end
+
+function A.check_xp_awards()
+  local pending = A.caps.pending
+  A.caps.pending = nil
+  if not A.ready() or not A.progressive() or R.loading then return end
+  for w, state in pairs(pending) do
+    if state == R.state then
+      local cap = A.cap(w)
+      if cap and A.wxp(w).level >= cap and not A.lock(w) then
+        A.trace("XP lock waiting for inventory", w)
+        A.caps.missed = (A.caps.missed or 0) + 1
+      end
+    end
+  end
 end
 -- a level-up past the cap (a rollover between two looks)
 function A.hold(w, level, xp)
@@ -576,13 +713,11 @@ function A.on_hero_level(fields)
 end
 
 -- ------------------------------------------------------------------------------------------------------------
--- Raritanium totals (world 0.4.0, option raritanium_checks): a check for every A.RARITANIUM_STEP collected,
--- "raritanium:<total>" in R.state.ap_levels. The total is the bridge's own, R.state.ap_raritanium: the NewRaritanium
--- of every GainRaritaniumEvent, so spending takes nothing back, except the Raritanium Archipelago gives (A.deliver
--- remembers each amount; its event is matched by amount: those are 50, 150 or 300, a crystal 1 or 2).
--- Seen in the game (3.630.1.0 Epic, 2026-12-12): a crystal sends PickupEvent, then about 100 frames later
--- GainRaritaniumEvent (broadcast) with NewRaritanium 1 or 2 and TotalRaritanium. Whether the Raritanium
--- RatchetRA gives sends that event too is not known: if it doesn't, its remembered amount expires unused.
+-- Raritanium milestones. On Epic 3.630.1.0 NewRaritanium is a running subtotal.
+-- Two factory events reported 8 then 9 while TotalRaritanium went from 30 to 31.
+-- Save the last native reading separately from the amount credited to the slot.
+-- The factory Spybot's 150 AP payout did not raise the reading. Still exclude a
+-- matching grant if a different delivery path does emit a gain event.
 -- ------------------------------------------------------------------------------------------------------------
 A.RARITANIUM_STEP = 25
 A.RARITANIUM_GIVEN_FRAMES = 36000  -- how long a given amount waits for its event (~10 minutes)
@@ -591,7 +726,24 @@ A.rari_given = {}                  -- { amount = ..., frame = ... } given by Arc
 function A.on_raritanium(fields)
   local n = tonumber((fields or {}).NewRaritanium)
   if not (n and n > 0 and RANDO_SEED and RANDO_SEED.ap) then return 0 end
+  if not A.ready() then
+    A.early_events[#A.early_events + 1] = { "raritanium", fields }
+    return 0
+  end
   n = math.floor(n + 0.5)
+  local S, total = R.state, tonumber(fields.TotalRaritanium)
+  if total and total > 0 then
+    total = math.floor(total + 0.5)
+    local previous = S.ap_raritanium_total
+    -- Bound the first gain by the reported subtotal so a pre-existing
+    -- balance cannot pay checks. Never count a repeated reading twice.
+    n = math.min(n, total - (previous or 0))
+    if total ~= previous then
+      S.ap_raritanium_total = total
+      R.mark_changed()
+    end
+    if n <= 0 then return 0 end
+  end
   for i = #A.rari_given, 1, -1 do
     local g = A.rari_given[i]
     if A.frames - g.frame > A.RARITANIUM_GIVEN_FRAMES then table.remove(A.rari_given, i) end
@@ -603,11 +755,6 @@ function A.on_raritanium(fields)
       return 0
     end
   end
-  if not A.ready() then
-    A.early_events[#A.early_events + 1] = { "raritanium", fields }
-    return 0
-  end
-  local S = R.state
   S.ap_raritanium = (S.ap_raritanium or 0) + n
   R.mark_changed()
   return A.record_raritanium()
@@ -668,6 +815,54 @@ function A.shop_channel()
   if addr and g.native.status == 1 and not g.native.dead and g.u32_at
       and g.u32_at(addr + SHOP_MB.magic) == 0x31575041 then
     return addr
+  end
+end
+
+-- APB1 is independent of the script-action armor ring. A1 uses a physical
+-- PickupVanity instead. Only hold Robot Pirate Boots for the current hero
+-- on Scarstu, and only in a slot that actually shuffled that location.
+do
+  local magic, target, counter = 0x174, 0x178, 0x17c
+  local item, source = "armor:pirate_legs", "source:pirate_legs"
+  local watch, initialized
+  A.boot_guard = "inactive"
+  function A.guard_arena_boots()
+    local s = R.state
+    local eligible = A.ready() and R.restored and not R.loading and RANDO_SEED.armor
+        and A.options.armor_pods ~= false and RANDO_SEED.locations[source]
+        and s.current_planet == "scarstu" and not s.inventory[item]
+        and not (s.armor_baseline or {})[item]
+        and not (R.config and R.config.armor_intercept == false)
+    if not eligible and not watch and initialized then return end
+    local addr, read = A.shop_channel(), RANDO_REAL.u32_at
+    if not addr then return end
+    if read(addr + magic) ~= 0x31425041 then
+      initialized = true
+      A.boot_guard = "APB1 unavailable"
+      return
+    end
+    local held = read(addr + counter)
+    if not held then return end
+    -- A counter from a previous seed, save or script session is never a check.
+    if watch and watch.addr == addr and watch.state == s and watch.run == s.run
+        and held ~= watch.held and A.ready() and R.restored then
+      record_location(source, "Robot Pirate Boots withheld at the Scarstu pickup")
+      A.trace("APB1 held Robot Pirate Boots", held)
+    end
+    local hero = eligible and rivet.hero() or 0
+    if read(addr + target) ~= hero then
+      shop_write(addr + target, hero, 4)
+      A.trace("APB1 Scarstu boots target", hero)
+    end
+    initialized = true
+    if hero == 0 then
+      watch = nil
+      A.boot_guard = "inactive"
+    else
+      watch = {state=s, run=s.run, addr=addr, held=held}
+      A.boot_guard = "armed"
+    end
+    A.boots_held = held
   end
 end
 
@@ -833,34 +1028,30 @@ A.owned_seen = {}                -- "vendor:<weapon>" -> frame it first read as 
 A.owned_sent = 0                 -- checks sent this way in this game session (ap_status shop_owned=)
 for _, w in ipairs(A.VENDOR_WEAPONS) do SELLS["weapon:" .. w] = "vendor:" .. w end
 
--- Native purchase locks, 3.630.1.0. Leave MissionShow, ObjectiveShow, prices,
--- weapon IDs and upgrades untouched. The menu reads the actual unlock strings
--- as well as their hashes. Use an unreachable local requirement of EXACTLY the
--- original length. Never reassign a pointer, resize storage or edit save data.
+-- Shared helpers for the two native menus. Verify the old values before a
+-- batch and read back every write. Neither menu resizes or replaces storage.
 do
-  local vendor = "AE5CE1E22662E244"
-  local names, original, hex, bytes = {}, {}, {}, {}
-  names[DB.items["weapon:burst_pistol"].id:upper()] = "burst_pistol"
-  for _, w in ipairs(A.VENDOR_WEAPONS) do names[DB.items["weapon:"..w].id:upper()] = w end
+  local hex, bytes = {}, {}
   for i=0,255 do
     local c, h = string.char(i), string.format("%02X",i)
     bytes[h], hex[c] = c, h
   end
   local function read(p,n)
-    assert(p >= 0x10000 and p < 0x800000000000 and n <= 512, "bad vendor address")
-    local data = rivet.read(string.format("%X",p),n):upper():gsub("%s",""):gsub("%x%x",bytes)
-    assert(#data == n, "short vendor read")
+    assert(p >= 0x10000 and p < 0x800000000000 and n <= 512, "bad menu address")
+    local data = assert(rivet.read(string.format("%X",p),n), "menu read failed")
+    data = data:upper():gsub("%s",""):gsub("%x%x",bytes)
+    assert(#data == n, "short menu read")
     return data
   end
   local function write(p,data)
     local s = data:gsub(".",function(c) return hex[c].." " end)
-    assert(rivet.write(string.format("%X",p),s:sub(1,-2)) ~= false and read(p,#data)==data, "vendor write failed")
+    assert(rivet.write(string.format("%X",p),s:sub(1,-2)) ~= false and read(p,#data)==data, "menu write failed")
   end
   local function u32(data,i) return (string.unpack("<I4",data,i+1)) end
   local function ptr(data,i) return (string.unpack("<I8",data,i+1)) end
   local function hash(s) return rivet.hash(s) & 0xffffffff end
   local function commit(changes)
-    for _, c in ipairs(changes) do assert(read(c[1],#c[2])==c[2], "vendor changed") end
+    for _, c in ipairs(changes) do assert(read(c[1],#c[2])==c[2], "menu changed") end
     for i,c in ipairs(changes) do
       local ok, err = pcall(write,c[1],c[3])
       if not ok then
@@ -869,6 +1060,96 @@ do
       end
     end
   end
+
+  -- Epic 3.630.1.0. The cockpit tests PlanetMenuData.ShowInMenu before
+  -- adding a destination. Leave the native mission requirements and the
+  -- hub's landing checks intact, including scripted rifts during combat.
+  do
+    -- LevelEnum -> planet and name hash. Physical row order is unrelated.
+    local planets = {"corson_v","nefarious_city","sargasso","scarstu","savali",
+                     "blizar_prime","torren_iv","cordelion","ardolis","viceron"}
+    local hashes = {0xa585b244,0xa569e5ec,0xf1f7a43f,0xd9ead93d,0x5c396d56,
+                    0x4be1c420,0x20a8471b,0xcf087384,0xc4a4a329,0xf1b58a60}
+    local menu = {hidden={}}
+    A.menu_status = "inactive"
+    local function filter(addr, locked)
+      local base = ptr(read(addr+0x30,8),0)
+      local sys = base+0x51384b0
+      assert(base>=0x10000 and base%0x10000==0
+          and read(base+0x60847b,4)=="\x80\x78\x78\x00"
+          and ptr(read(base+0x2f08360+8*17,8),0)==base+0x6092d0
+          and ptr(read(sys,8),0)==base+0x2fa2fb8, "unsupported cockpit layout")
+      local hdr, current = read(sys+0x28,12), u32(read(sys+0x90,4),0)
+      local rows, n = ptr(hdr,0), u32(hdr,8)
+      assert(n==#planets and rows>=0x10000 and rows%8==0 and current<n, "invalid planet table")
+      local owned = menu.base==base and menu.rows==rows and menu.hidden or {}
+      local seen, hidden, changes, names = {}, {}, {}, {}
+      for i=0,n-1 do
+        local row = rows+0x1b0*i
+        local id, flag = read(row,8), read(row+0x78,1)
+        local level = u32(id,4)
+        assert(hashes[level]==u32(id,0) and not seen[level], "unknown or duplicate planet")
+        assert(flag=="\0" or flag=="\1", "invalid ShowInMenu")
+        seen[level] = true
+        if i~=current and locked & (1<<level)~=0 then
+          if flag=="\1" then changes[#changes+1] = {row+0x78,flag,"\0"} end
+          if flag=="\1" or owned[level] then
+            hidden[level] = true
+            names[#names+1] = planets[level]
+          end
+        elseif owned[level] and flag=="\0" then
+          changes[#changes+1] = {row+0x78,flag,"\1"}
+        end
+      end
+      if #changes>0 then
+        assert(read(sys+0x28,12)==hdr and u32(read(sys+0x90,4),0)==current, "planet table changed")
+        commit(changes)
+      end
+      menu.base, menu.rows, menu.hidden = base, rows, hidden
+      if #changes>0 then A.trace("cockpit flags changed",#changes) end
+      return #names>0 and "hidden "..table.concat(names,", ") or "no rows hidden"
+    end
+
+    -- rivet_hook closes the Lua VM on script reload. Release only our flags
+    -- after rechecking the live table, never by writing cached addresses.
+    setmetatable(menu, {__gc=function()
+      if not next(menu.hidden) or R.loading then return end
+      local addr = A.shop_channel()
+      if addr then pcall(filter,addr,0) end
+    end})
+    local last, load, retry = nil, nil, 0
+    function A.refresh_planet_menu()
+      local s, H = R.state, RANDO_HUB
+      if R.loading or not rivet.scene_ready() then return end
+      local active = R.restored and A.state_name()=="ready" and H and H.enabled() and s.access
+      if not active and not next(menu.hidden) then A.menu_status="inactive"; last=nil; return end
+      local locked = 0
+      if active then
+        -- Keep the parade, city exit, fixed Scarstu route and current planet.
+        for level=3,#planets do
+          local pid = planets[level]
+          if pid~="scarstu" and pid~=s.current_planet and not s.access[pid] then
+            locked = locked | (1<<level)
+          end
+        end
+      end
+      if last==locked and load==R.loads_seen and A.frames<retry then return end
+      local addr = A.shop_channel()
+      if not addr then A.menu_status="waiting for helper"; return end
+      last, load, retry = locked, R.loads_seen, A.frames+300
+      local ok, result = pcall(filter,addr,locked)
+      A.menu_status = ok and result or "skipped: "..tostring(result)
+    end
+  end
+
+  -- Native purchase locks, 3.630.1.0. Leave MissionShow, ObjectiveShow, prices,
+  -- weapon IDs and upgrades untouched. The menu reads the actual unlock strings
+  -- as well as their hashes. Use an unreachable local requirement of EXACTLY the
+  -- original length.
+  local vendor = "AE5CE1E22662E244"
+  local names, original = {}, {}
+  names[DB.items["weapon:burst_pistol"].id:upper()] = "burst_pistol"
+  for _, w in ipairs(A.VENDOR_WEAPONS) do names[DB.items["weapon:"..w].id:upper()] = w end
   local function inspect(obj,active)
     local hdr = read(obj+0x48,16)
     local start, n, cap = ptr(hdr,0), u32(hdr,8), u32(hdr,12)
@@ -1084,9 +1365,10 @@ function A.hero_health()
 end
 
 if R.subscribe then
+  R.subscribe("WeaponXPEvent", function(ev) A.on_weapon_xp(ev.fields) end)
   R.subscribe("WeaponLevelUpEvent", function(ev) A.saw("WeaponLevelUpEvent", ev.fields); A.on_weapon_level(ev.fields) end)
   R.subscribe("HeroLevelUpBeginEvent", function(ev) A.saw("HeroLevelUpBeginEvent", ev.fields); A.on_hero_level(ev.fields) end)
-  -- Six more of rivet_hook's 64 event callbacks (RatchetRA v0.75 uses 54, the two above make 56, these 62).
+  -- The Phantom guard already uses RatchetRA's GadgetItemAddedEvent below.
   R.subscribe("PurchaseWeaponEvent", function(ev) A.saw("PurchaseWeaponEvent", ev.fields); A.on_purchase(ev.fields) end)
   R.subscribe("WeaponAddedEvent", function(ev)
     if A.shop_on() and A.ready() and not R.loading then
@@ -1099,6 +1381,8 @@ if R.subscribe then
   R.subscribe("PlayerDeathEvent", function(ev) A.saw("PlayerDeathEvent", ev.fields); A.on_player_death() end)
   R.subscribe("GainRaritaniumEvent", function(ev) A.saw("GainRaritaniumEvent", ev.fields); A.on_raritanium(ev.fields) end)
 end
+A.shared_events = AP_finish_event_setup and AP_finish_event_setup() or 0
+log("event callback slots saved", A.shared_events)
 
 -- a Progressive item arrives (A.deliver)
 function A.receive_progressive(key, prefix, index, received)
@@ -1179,54 +1463,70 @@ function A.economy_wanted()
   return false
 end
 
--- writes the multipliers into every loaded economy config that does not hold them; returns the number of writes
+-- A level can bring 16 configs. Reading all of them in one frame repeatedly
+-- exceeded the hook's budget on Epic. Keep only ids between frames and
+-- discard unfinished work on a load. XP caps never change the slot's rate.
 function A.apply_economy()
-  if not (RANDO_SEED and RANDO_SEED.ap and A.economy_wanted()) then return 0 end
+  local batch = A.econ.batch
+  A.econ.batch = nil
+  if not (RANDO_SEED and RANDO_SEED.ap) or R.loading or not A.economy_wanted() then return end
   if not (rivet.configs and rivet.config and rivet.config_set) then
     A.econ.error = "this rivet_hook has no config functions"
-    return 0
+    return
   end
-  local ok, list = pcall(rivet.configs, A.ECONOMY_CONFIG)
-  if not ok or type(list) ~= "table" then
-    A.econ.error = "rivet.configs: " .. tostring(list)
-    return 0
+  if not batch or batch.load ~= R.loads_seen then
+    local ok, list = pcall(rivet.configs, A.ECONOMY_CONFIG)
+    if not ok or type(list) ~= "table" then
+      A.econ.error = "rivet.configs: " .. tostring(list)
+      return
+    end
+    batch = {ids={}, first=1, seen=0, writes=0, load=R.loads_seen}
+    for _, c in ipairs(list) do batch.ids[#batch.ids+1] = c.id end
   end
-  local writes, seen = 0, 0
-  for _, c in ipairs(list) do
-    local okc, cfg = pcall(rivet.config, c.id)
-    if okc and type(cfg) == "table" then
-      seen = seen + 1
-      local mine = A.econ.written[c.id] or {}
-      A.econ.written[c.id] = mine
+  local last = math.min(#batch.ids, batch.first + 1)
+  for i = batch.first, last do
+    local id = batch.ids[i]
+    local ok, cfg = pcall(rivet.config, id)
+    if ok and type(cfg) == "table" then
+      batch.seen = batch.seen + 1
+      local mine = A.econ.written[id] or {}
+      A.econ.written[id] = mine
       for option, fields in pairs(A.ECONOMY) do
         local m = A.multiplier(option)
         for _, field in ipairs(fields) do
-          local current = tonumber(cfg[field])
-          local done = mine[field]
-          -- first sight, or the config was loaded again with its authored value: multiply that value
-          if current and m ~= 1 and not (done and math.abs(current - done.value) < 1e-4) then
-            local base = current > 0 and current or 1.0
-            local value = base * m
-            local okw, err = pcall(rivet.config_set, c.id, field, value)
-            if okw then
-              mine[field] = { base = base, value = value }
-              writes = writes + 1
-              A.trace("multiplier", c.id, field, current, "->", value)
-            else
-              A.econ.error = "rivet.config_set " .. field .. ": " .. tostring(err)
+          local current, done = tonumber(cfg[field]), mine[field]
+          local ours = current and done and math.abs(current - done.value) < 1e-4
+          if current and (m ~= 1 or ours) then
+            local base = ours and done.base or current
+            local value = m == 1 and base or (base > 0 and base or 1.0) * m
+            if math.abs(current - value) >= 1e-4 then
+              -- A timeout can interrupt Lua just after the native write.
+              -- Record its target first so a retry cannot multiply it again.
+              mine[field] = {base=base, value=value}
+              local wrote, err = pcall(rivet.config_set, id, field, value)
+              if wrote and err ~= false then
+                batch.writes = batch.writes + 1
+              else
+                batch.error = "rivet.config_set " .. field .. ": " .. tostring(err)
+              end
             end
           end
         end
       end
+    else
+      batch.error = "rivet.config: " .. tostring(cfg)
     end
   end
-  A.econ.configs = seen
-  if writes > 0 then
-    A.econ.writes = A.econ.writes + writes
-    A.econ.error = nil
-    log(string.format("multipliers written to %d field(s) of %d %s", writes, seen, A.ECONOMY_CONFIG))
+  if last < #batch.ids then
+    batch.first, A.econ.batch = last + 1, batch
+    return
   end
-  return writes
+  A.econ.configs, A.econ.error = batch.seen, batch.error
+  if batch.writes > 0 then
+    A.econ.writes = A.econ.writes + batch.writes
+    A.trace("economy", batch.writes, "fields", batch.seen, "records")
+    log(string.format("multipliers written to %d field(s) of %d %s", batch.writes, batch.seen, A.ECONOMY_CONFIG))
+  end
 end
 
 function A.economy_state()
@@ -1417,7 +1717,7 @@ local function pub_step(mission, objective, state)
     S.ap_objective_checks = S.ap_objective_checks or {}
     S.ap_objective_checks[PUB_CHECK] = true
     A.trace("check", PUB_CHECK)
-    item_notice("Archipelago: Gastropub Meeting")
+    item_notice("Gastropub Meeting", true)
   else
     return
   end
@@ -1452,6 +1752,13 @@ function R.on_mission_state(name, state, ...)
     if side and (independent() or side:match("^side:zurkies_")) then
       return record_location(side, "mission " .. name)
     end
+    -- On Epic A1 gives the boots outside the armor helper. Polling catches
+    -- a new pair, but ignores pieces the player already received from AP.
+    -- Only a completed A1 can stand in for that missing pickup signal.
+    if name == "MIS_ZURK_ARENA_CHALLENGE_A1" and RANDO_SEED.armor
+        and R.state.inventory["armor:pirate_legs"] then
+      record_location("source:pirate_legs", "A1 completed with Robot Pirate Boots already received")
+    end
     local challenge = (A.options or {}).arena_checks and name:match("^MIS_ZURK_ARENA_CHALLENGE_([ABC][1-6])$")
     if challenge then
       local S = R.state
@@ -1461,7 +1768,7 @@ function R.on_mission_state(name, state, ...)
       S.ap_arena_wins[challenge] = true
       R.mark_changed()
       A.trace("check", "arena:" .. (n + 1), name)
-      item_notice("Archipelago: Battleplex " .. (n + 1) .. "/15")
+      item_notice("Battleplex " .. (n + 1) .. "/15", true)
       return true
     end
     if not story[name] then
@@ -1512,16 +1819,22 @@ do
   local POST = "OBJ_ZURK_03_PUB_POST_MEET_ZURKON_CINE"
   local seen, retry, warp_until, request = nil, 0, 0, nil
   local missed_return
-  -- RatchetRA schedules a rejected ship trip 180 frames after PlanetChangedEvent.
-  -- On Epic that event can fire in the flight tunnel. Warping to the city start
-  -- there leaves the hero falling through empty space. Wait for an actual landing
-  -- and return to the pad. Leave story rifts and ordinary hub returns untouched.
+  -- On the city finale's automatic trip this checkpoint reports Loaded and
+  -- scene_ready throughout Rivet's cutscene. Returning there can unload the
+  -- floor under the hero. Normal control starts at the _POSTCINE checkpoint.
+  local SARG_INTRO = "CHK_SARG_01_LEGACY_START"
+  -- A rejected flight can report a planet change or load a checkpoint in
+  -- the tunnel. Wait for the destination to settle before returning to the
+  -- pad, including when the hub rejects automatic travel after a mission.
+  -- The hub leaves rifts within an active mission alone.
   if H and H.go_home and H.go_home ~= H.ap_home then
     local go_home = H.go_home
     function H.go_home(why, ...)
       local s = R.state
       local pid = s and s.current_planet
-      if not (A.ready() and H.enabled() and pid and pid ~= CITY and why == "no Coordinates for " .. pid) then
+      if not (A.ready() and H.enabled() and pid and pid ~= CITY
+          and (why == "no Coordinates for " .. pid
+            or (why == "the game's own travel to " .. pid and s.access and not s.access[pid]))) then
         return go_home(why, ...)
       end
       local h, run, start = H.state(), s.run, H.frame
@@ -1550,8 +1863,14 @@ do
       local function send_back()
         if not same_run() or pid ~= s.current_planet or H.expect or H.menu or request then return end
         local cp = RANDO_TRAVEL and RANDO_TRAVEL.last_checkpoint
-        local landed = cp and cp.planet == pid and cp.name and not cp.name:find("TRANSITION", 1, true)
+        -- Loaded describes how this checkpoint fired. The game can report
+        -- true then false for the same checkpoint while the scene stays ready.
+        local here = cp and cp.planet == pid and cp.name
+        local intro = pid == "sargasso" and here == SARG_INTRO
+        local landed = here and not here:find("TRANSITION", 1, true) and not intro
         if R.loading or not rivet.scene_ready() or not landed or (cp.frame and RANDO_TRAVEL.frame - cp.frame < H.SETTLE * 2) then
+          -- A long cinematic must not consume the landing timeout.
+          if intro then start = H.frame end
           if H.frame - start < 5400 then
             H.after(15, send_back, "AP waiting for landing")
           else
@@ -1948,6 +2267,10 @@ do
           or (d.planet ~= s.current_planet and not stranded))) then
       return "The ship is unavailable during a story transition or the finale."
     end
+    -- A refused story trip has no active hub visit to check below.
+    if not d and s.current_planet == "sargasso" and cp == SARG_INTRO then
+      return "Wait for the current story scene to finish."
+    end
     for _, m in ipairs(d and d.missions or {}) do
       local obj = h.obj[m]
       if obj and obj.s == 1 and obj.o and obj.o ~= POST and (obj.o:find("_CINE") or obj.o:find("_SHIFT")
@@ -1958,11 +2281,12 @@ do
     if not h.done.nefcity_1 and not (rivet.script_node and rivet.script_nodes and rivet.signal) then
       return "Update rivet_hook for ship support."
     end
+    local returning = s.current_planet ~= CITY
     local ok, why = H.go(CITY, PAD, nil, false, "AP /ship")
     if not ok then return "Ship warp failed: " .. tostring(why) end
     missed_return = nil
-    if not h.done.nefcity_1 and s.current_planet ~= CITY then h.ap_city_away = true; R.mark_changed() end
-    request = {state=s, run=run, after=A.frames + 90, expires=A.frames + 2400}
+    if not h.done.nefcity_1 and returning then h.ap_city_away = true; R.mark_changed() end
+    request = {state=s, run=run, returning=returning, after=A.frames + 90, expires=A.frames + 2400}
     seen = nil
     warp_until = A.frames + 300
     return "Going to the city ship. Jump at the prompt to enter the cockpit."
@@ -2152,10 +2476,24 @@ do
         seen = nil
         return
       end
+      local returning = request and request.returning
       t.active_pad, t.ground, request = p, nil, nil
       H.state().ap_city_away = true
       R.mark_changed()
       A.trace("ship", "activated city ship")
+      -- The pad is beyond the bolt crank. Visiting the vendor from here
+      -- cannot start the Bazaar scene until the player backtracks.
+      local city = H.state().obj.MIS_NEFCITY_01
+      if city and city.s == 1 and city.o == "OBJ_NEFCITY_START"
+          and not (R.state.ap_objectives or {})["MIS_NEFCITY_01/OBJ_NEFCITY_START"] then
+        item_notice("Turn the bolt crank before visiting Ms. Zurkon.")
+      end
+      -- A native checkpoint restart restored combat after a Scarstu return.
+      -- Never force a restart at the pad or assume a quiet scene is broken.
+      if returning and not combat_hint then
+        combat_hint = true
+        item_notice("If enemies ignore you, pause and choose Restart Last Checkpoint.")
+      end
     end
     -- A level flag alone cannot put Scarstu on the native menu. Only prime this first visit
     -- when the player approaches the pad with the coordinates. Leave the city story active.
@@ -2270,6 +2608,8 @@ do
 end
 
 function A.tick()
+  local ok_boots, boots_err = pcall(A.guard_arena_boots)
+  if not ok_boots then A.boot_guard = tostring(boots_err) end
   pcall(A.shuffle_pass)
   if A.ready() and #A.early_events > 0 then
     local early = A.early_events
@@ -2284,21 +2624,34 @@ function A.tick()
   local ok, err = pcall(A.cap_pass)
   if not ok then A.caps.error = tostring(err) end
   if A.frames % A.OWNED_EVERY == 0 then pcall(A.owned_pass) end
-  if A.frames % A.ECONOMY_EVERY == 0 then
-    ok, err = pcall(A.apply_economy)
-    if not ok then A.econ.error = tostring(err) end
-  end
 end
 pcall(rivet.on_frame, function()
   A.frames = A.frames + 1
+  if A.caps.pending then
+    local ok, err = pcall(A.check_xp_awards)
+    if not ok then A.caps.error = tostring(err) end
+  end
   A.travel_frame()
+  -- Stagger the cockpit scan away from shop, XP and economy work.
+  if A.frames % 10 == 3 then
+    local ok, err = pcall(A.refresh_planet_menu)
+    if not ok then A.menu_status = tostring(err) end
+  end
   if notices[1] then pcall(show_notice) end
   if A.purchases[1] then handle_purchase() end
+  if A.options.require_omniglove == true then
+    local ok, err = pcall(A.check_story_glove)
+    if not ok then A.trace("Omniglove guard error", tostring(err)) end
+  end
   if A.frames % 5 == 0 then
     local ok, err = pcall(A.refresh_shop_locks)
     if not ok then A.lock_error = err end
   end
   if A.frames % A.CAP_EVERY == 0 then A.tick() end
+  if A.econ.batch or A.frames % A.ECONOMY_EVERY == 0 then
+    local ok, err = pcall(A.apply_economy)
+    if not ok then A.econ.error = tostring(err) end
+  end
 end)
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -2404,6 +2757,11 @@ do
     local s, key, g = job.state, job.key, RANDO_REAL
     if not err and (R.loads_seen ~= job.load or R.loading or rivet.hero() ~= job.hero) then err = "scene changed" end
     if err then
+      if job.story_glove then
+        A.trace("Omniglove removal unconfirmed", tostring(err))
+        item_notice("Omniglove removal unconfirmed. Check /audit.")
+        return
+      end
       A.repair_result = "uncertain " .. key .. " " .. tostring(err):gsub("[;=\r\n]", " "):sub(1,100)
       return
     end
@@ -2423,6 +2781,12 @@ do
     end
     s.inventory[key] = nil
     if s.real then s.real[key] = nil end
+    if job.story_glove then
+      A.trace("Omniglove story removal dispatched", job.req)
+      item_notice("Find Omniglove in Archipelago for Dash and wall panels. Use /ship to leave.")
+      R.mark_changed()
+      return
+    end
     -- The held-weapon scan can lag behind the helper. A stale observation
     -- must not grant a vendor location after a manual removal.
     s.ap_manual = s.ap_manual or {}
@@ -2430,6 +2794,47 @@ do
     A.repair_result = "removal dispatched for " .. key .. ". Verify in game."
     R.history("local repair: " .. A.repair_result)
     R.mark_changed()
+  end
+
+  -- The Phantom's upgrade is gdgt_versaglove_item. Swingshot and Rift Tether
+  -- are separate starting items. React only to a fresh native grant, never to
+  -- saved observation flags. Recheck ownership on the game thread before APR1.
+  local watch_glove
+  function A.check_story_glove()
+    local e, s = A.glove_event, R.state
+    A.glove_event = nil
+    if not A.ready() or not R.restored or R.loading or s.current_planet ~= "nefarious_city"
+        or s.inventory.omniglove or (s.ap_manual or {}).omniglove or (s.real or {}).omniglove then
+      watch_glove = nil
+      return
+    end
+    -- The runtime sets gadgets_seen on its own native event. Only react to
+    -- absent -> present in the same loaded city scene, never a restored flag.
+    if not (s.gadgets_seen or {}).omniglove then
+      if not watch_glove or watch_glove.state ~= s or watch_glove.run ~= s.run
+          or watch_glove.load ~= R.loads_seen then
+        watch_glove = {state=s, run=s.run, load=R.loads_seen}
+      end
+      return
+    end
+    if not e then
+      if not watch_glove then return end
+      e, watch_glove = watch_glove, nil
+      e.hero, e.frame = rivet.hero(), A.frames
+    end
+    if s ~= e.state or s.run ~= e.run or e.load ~= R.loads_seen or e.hero ~= rivet.hero() then return end
+    local obj = RANDO_HUB and RANDO_HUB.state().obj.MIS_NEFCITY_01
+    if not obj or obj.s ~= 1 or (obj.o ~= "OBJ_NEFCITY_SKIDD_GETGLOVE"
+        and obj.o ~= "OBJ_NEFCITY_SKIDD_GETGLOVE_COMPLETE") then return end
+    local why = ready() or blocked("remove", "omniglove")
+    if why then
+      if A.frames - e.frame < 120 then A.glove_event = e; return end
+      A.trace("Omniglove story removal skipped", why)
+      item_notice("Could not remove the story Omniglove. Check /audit.")
+      return
+    end
+    A.purchases[1] = {manual=true, story_glove=true, state=s, key="omniglove", load=e.load, hero=e.hero}
+    handle_purchase()
   end
   function ap_repair_apply(action, key, preview, version, manual)
     if action ~= "add" and action ~= "remove" then return "unsupported repair" end
@@ -2502,6 +2907,8 @@ function ap_status()
     "run=" .. tostring(S and S.run or 0),
     "econ=" .. A.economy_state(),
     "caps=" .. A.caps_state(),
+    "glove=" .. (A.options.require_omniglove == true and "on" or "off"),
+    "robot_disguise=" .. (RANDO_SEED and RANDO_SEED.ap and RANDO_SEED.ap.robot_disguise and "on" or "off"),
     "levels=" .. tostring(S and count(S.ap_levels) or 0),
     "debug=" .. (A.debug and "on" or "off"),
     "shop=" .. tostring(S and count(S.ap_shop) or 0),
@@ -2776,6 +3183,7 @@ function ap_report()
   end)
 
   section("planet shuffle", function()
+    add("  cockpit filter: %s", A.menu_status)
     add("  %s (bridge: %s); hub started %s, visits done %s", A.shuffle_state(), tostring(A.shuffle_note or "not set yet"),
         yes(R.hub_active and R.hub_active()), tostring(S and S.hub and S.hub.n_done or 0))
   end)
@@ -2794,6 +3202,20 @@ function ap_report()
           levels, bought, S.ap_received or 0, R.bolts_collected())
       add("  story objective checks %d, distinct Battleplex wins %d/15 (%s)", count(S.ap_objective_checks),
           count(S.ap_arena_wins), table.concat(GEN.sorted_keys(S.ap_arena_wins or {}), ", "))
+      add("  Scarstu boots guard %s, pickups withheld this session %d", A.boot_guard, A.boots_held or 0)
+      if RANDO_SEED and RANDO_SEED.ap and RANDO_SEED.ap.robot_disguise then
+        for _, part in ipairs(disguise_parts) do
+          local key, lid = "armor:"..part, "source:"..part
+          local source = (S.armor_sources or {})[key]
+          if not source and S.collected[lid] and (S.armor_found or {})[key] then source = "inventory poll" end
+          add("  %s - pod checked %s, AP received %s, pickup %s", DB.items[key].name,
+              yes(S.collected[lid]), yes(S.inventory[key]), source or "unseen")
+        end
+      end
+      if (S.armor_found or {})["armor:pirate_legs"] and S.collected["source:pirate_legs"]
+          and not S.inventory["armor:pirate_legs"] then
+        add("  Robot Pirate Boots observed in game without an AP delivery (A1 armor reward)")
+      end
       add("  AP notices waiting %d, currency payouts pending %d", #notices, #(S.currency_queue or {}))
       local addr = A.shop_channel()
       add("  repair helper %s, last repair %s",
@@ -2872,6 +3294,8 @@ function ap_report()
     for lid in pairs(S and S.xp_done or {}) do if tostring(lid):sub(1, 3) == "ap:" then done = done + 1 end end
     add("  weapon XP items: %d waiting, %d given", pending, done)
     add("  level caps: %s, XP writes %d%s", A.caps_state(), A.caps.writes, A.caps.error and (", error: " .. A.caps.error) or "")
+    add("  XP corrections delayed by inventory scans this session: %d", A.caps.missed or 0)
+    add("  Event callback slots saved by sharing: %d", A.shared_events)
     if A.progressive() and S then
       for _, w in ipairs(sorted(S.ap_wxp)) do
         local st = S.ap_wxp[w]

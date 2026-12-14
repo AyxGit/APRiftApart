@@ -3,6 +3,7 @@
 The run used bridge 0.4.0. I compared its client log, generated slot options and saved RatchetRA state with the
 current project and the [December 13 Epic tests](PLAYTEST.md#epic-shop-results-on-2026-12-13). Checked boxes
 cover only the result stated. An open box can mean a live retest is still needed.
+For the shorter first-session checklist, see [First playtest with friends](TODO.md#first-playtest-with-friends).
 
 ## Planet shuffle · highest priority
 
@@ -28,7 +29,9 @@ cover only the result stated. An open box can mean a live retest is still needed
   scenarios. See the [arrival audit](PLAYTEST.md#arrival-audit-across-all-14-visits).
 - [ ] Test Viceron's first return before the rescue, Sargasso's invasion platform, the
   Savali return and Blizar's destroyed dimension. Verify the next objective and combat.
-- [ ] Check dialogue on a fresh first Scarstu landing and walk through the automatic exit after the meeting.
+- [x] Walk through the automatic exit after the first meeting without an arena win.
+  The [Epic 0.4.8 test](PLAYTEST.md#epic-048-city-round-trip) sent one pub check.
+- [ ] Check the dialogue against the normal first Scarstu landing.
 - [ ] Verify the remaining ten visits on Epic. Prioritize the partner change at the second pub visit,
   Rivet's solo arrival on Viceron and reloads during the character switches on Savali and in the finale.
 - [ ] Complete the early Scarstu visit, finish the city and verify both stories
@@ -38,10 +41,14 @@ cover only the result stated. An open box can mean a live retest is still needed
   saves with absent, manually added, removed and AP-delivered coordinates. The hub scheduled a return
   without access and selected the first Sargasso visit with access. On a separate server copy, checking
   the real placement twice gave one receipt. The unlock survived a companion reload in the test harness.
-- [ ] Verify the actual flights after finishing Nefarious City. Withhold Sargasso and check both the
-  automatic story trip and a ship selection. A locked planet can appear in the ship menu. Expect a return
-  to the hub after landing. Receive the coordinates, fly there, save, reload and reconnect. Repeat with
-  an out-of-order destination. Record the ship menu and `/game` at each step.
+- [x] [Hide Savali and Blizar Prime for one Epic boarding](PLAYTEST.md#epic-cockpit-after-scarstu).
+  The other three rows remained. Restoring the flags preserved both objectives and AP counts.
+- [ ] Retest the automatic Epic filter after a coordinate delivery, a reload and a reconnect.
+  Check the route selected by controller and mouse. Verify the fallback on Steam.
+- [x] [Finish the city without Sargasso coordinates](PLAYTEST.md#epic-city-finale-and-locked-sargasso).
+  The automatic trip returned Ratchet to the city after a fall. No death or Sargasso check.
+- [ ] Verify the revised return after the intro with no fall. Receive the coordinates, fly back,
+  save, reload and reconnect. Repeat with access before the city finale. Record the menu and `/game`.
 - [ ] Decide whether Scarstu should also be shuffled. The current design always gives three coordinate items.
   Randomizing the opening sequence further would change the world rules.
 
@@ -63,8 +70,10 @@ cover only the result stated. An open box can mean a live retest is still needed
 - [x] Reload the updated scripts on Epic beside the early city ship. The client supplied the scene
   data and the bridge logged one activation with no automatic boarding. Ratchet's position, the
   Bazaar objective, one check and five receipts stayed unchanged. No shortcut was pressed in this test.
-- [ ] **Before the city finale**, try `/ship` and the controller shortcut on Epic. Wait at the pad,
-  confirm one visible ship and a closed cockpit, then jump to board, cancel and jump again.
+- [x] **Before the city finale**, try `/ship` and the controller shortcut on Epic. Both stopped at
+  one ship with a closed cockpit. A jump, cancel and second jump worked after each shortcut.
+- [ ] Retest courtyard combat after returning early. A native checkpoint restart restored attacks
+  in the first 0.4.8 run. Confirm the cause before automating a reload.
 - [ ] **After the natural ship unlock**, repeat both shortcuts. Confirm one ship, normal boarding
   and no bridge activation or boarding signals. Repeat after a save reload.
 - [x] Capture a live Sargasso incident with `tools/stuck.py` and read the same reference back.
@@ -93,15 +102,25 @@ cover only the result stated. An open box can mean a live retest is still needed
 - [x] Prevent the 5,400-frame parade timeout from skipping the wrench in AP. The bridge test waits
   5,700 frames before the real pickup objective and confirms the hub still starts after release.
 - [ ] Repeat the idle test on a fresh profile. The earlier live run needed a manual Wrench grant.
-- [ ] Retest the first gun in a hosted seed. Start with zero weapons, receive one Progressive Burst Pistol,
-  then reconnect. Expect one usable pistol, level 1 and no duplicate. See [the pistol test](PLAYTEST.md#burst-pistol-after-the-parade-skip).
+- [x] Start with zero random weapons and a Progressive Burst Pistol. The local server reconnect
+  retained one usable pistol, level 1 and one receipt. A stale shop label followed a script reload.
+- [x] On a full Epic restart the player saw Burst Pistol on the wheel. The client retained
+  15 shop previews and the stale lock warning cleared.
+- [ ] Verify the full multiworld shop preview text in both players' game menus.
 - [x] Change the XP cap to hold XP at the start of the capped level. The old save recorded one Progressive
   Burst Pistol, level 2 seen, level 1 allowed and no weapon level check.
-- [ ] Verify the cap in combat. With one copy, try to reach level 2 before and after a load. With a second
-  copy, earn XP again. Confirm exactly one weapon level 2 check on the server. See [A5–A7](PLAYTEST.md#session-a-progressive-weapons-level-checks-multipliers).
+- [x] Verify the mixed loadout on Epic. The capped pistol returned to zero and the Enforcer
+  kept its XP. The Enforcer's one level 2 check awarded Progressive RYNO 8.
+- [ ] Verify the cap during a reload. One copy accumulated 12,846 XP during the courtyard
+  reload before the lock restored zero. Try to reach level 2 before and after a load.
+  See [A5–A7](PLAYTEST.md#session-a-progressive-weapons-level-checks-multipliers).
 - [x] Confirm Hero Level 2 sent. The December 12 client log at 23:22:59 records 1,000 Bolts from that
   location. The save contains `herolevel:2`.
-- [ ] Repeat for Hero Level 3 and higher. The slot enabled 19 hero checks and weapon checks through level 5.
+- [x] Confirm Hero Level 3 during the Epic arena test. The bridge recorded `herolevel:3` once.
+  The server went from 10 to 11 checks and sent 5,000 Bolts to Relay. Arena wins stayed at zero.
+- [x] Confirm Hero Levels 4 and 5 on Ardolis. Level 4 sent Robot Pirate Chest to Ayxia.
+  Level 5 sent 10,000 Bolts to Relay, independently of the first Ardolis story check.
+- [ ] Repeat for Hero Level 6 and higher. The slot enabled 19 hero checks and weapon checks through level 5.
   Compare the HUD, `/report` and server list when a check seems missing.
 
 ## Story, gadgets and DeathLink
@@ -115,7 +134,7 @@ cover only the result stated. An open box can mean a live retest is still needed
 - [x] Generate a fresh two-player 0.4.8 seed. Both slots used independent triggers and all 22 changed
   locations held non-progression items. Epic recognized the six side mission IDs and reported the
   Bazaar objective sequence. See [story checks](PLAYTEST.md#story-checks).
-- [ ] Use `/story watch` for a full live playthrough. Confirm both Sargasso visits, five early objectives,
+- [ ] Use `/story watch` as visits come up in play. Confirm both Sargasso visits, five early objectives,
   all six side activities and the finale. Investigate any mismatch that persists across scans.
 - [ ] Identify missing bosses and story objectives from `/report` and map them to their visits. See
   [objective tracking](TODO.md#boss-fights-and-story-objectives-about-8-or-dozens).
@@ -124,16 +143,49 @@ cover only the result stated. An open box can mean a live retest is still needed
 - [x] On December 13 the 0.4.5 slot started with both gadget receipts. Both deliveries were pending
   after the parade. After the round trip the game reported both Hoverboots and Map-O-Matic owned.
 - [x] Test all four combinations of starting or shuffling the two gadgets and restore older tracker slots.
+- [x] Land on [early Ardolis](PLAYTEST.md#epic-early-ardolis) as Ratchet with neither gadget.
+  No arrival check fired. The route through the pirate caves to the barracks opened.
+- [x] Cross the barracks boost ramp without Hoverboots using precise movement. Confirm the
+  rescue objective starts on the docks with both Ardolis story locations still open.
+- [x] Confirm the first Ardolis story check after clearing the docks and before using
+  the crank. Hero Level 5 and this check each sent 10,000 Bolts to Relay.
+- [x] After freeing Pierre, use `/ship`, fly back to Ardolis and take the landing
+  area's warp pad to the docks without Hoverboots. Verify the active objective,
+  checks, receipts and death count stay unchanged.
+- [ ] Verify glide and partner interactions on this route. The active Clank actor stayed behind.
 - [ ] On a fresh seed with the gadgets shuffled, test the physical pickups on Savali and Ardolis before
   AP delivery. Verify each item stays usable after AP delivery and after changing character.
+- [x] Identify the Phantom's free Omniglove upgrade with no AP receipt. Confirm wall panels work.
+- [x] Confirm Dash disappeared after assisted removal. One AP receipt restored Dash and wall-running
+  and the upgrade survived a checkpoint reload.
+- [ ] Test automatic removal with `require_omniglove` on. Check Dash and wall panels before
+  delivery, Swingshot, Rift Tether, the early ship, reloads and the rest of the city.
 - [x] Replay the pub meeting and 15 distinct arena wins in automated tests. Replays, incomplete attempts
   and opening the menu give no extra checks. Verify the two settings independently.
-- [ ] With both checks enabled in a new seed, confirm the first real win, a loss, a replay, each cup
-  and the pub meeting. Compare `/report` and the server after reconnecting.
+- [x] With both options enabled on Epic, the Gastropub meeting paid 50 Raritanium once.
+  Losing A1 changed deaths from two to three and left totals at 10 checks and 13 receipts.
+- [x] Win A1 after the loss on Epic. The server awarded 1,000 Bolts for Distinct Win 1.
+  The separate Robot Pirate Boots location paid 5,000 Bolts first. A2 started automatically.
+  No cup or Scarstu completion check fired. Totals reached 13 checks and 15 receipts.
+- [x] A2 paid 2,500 Bolts for Distinct Win 2 on Epic. Totals reached 14 checks and 16 receipts.
+- [x] Replay A2 successfully on Epic. The game reported `IsReplay=true` and `EndReason=0`.
+  A1 and A2 remained the only wins. Totals stayed at 14 checks and 16 receipts.
+- [ ] Confirm each cup. Compare `/report` and the server after reconnecting.
+- [x] Confirm the A1 armor bug on Epic. The player kept Robot Pirate Boots. The game reported
+  ownership without a receipt. The helper was on and recorded zero armor grant calls.
+- [x] Simulate the Epic APB1 pickup guard offline and check the installed build against the Epic game files.
+- [x] Confirm Hero Level 4 paid Robot Pirate Chest in the live room. Native ownership
+  persisted after a reload and did not check the chest's location.
+- [ ] Verify the [Robot Disguise pods](PLAYTEST.md#robot-disguise-pickup-test) on a new room.
+  The prior room had no mask check, so the equippable mask there cannot verify prevention.
+- [ ] [Verify APB1 on a fresh A1 win](PLAYTEST.md#epic-arena-and-armor). Test AP delivery
+  before A1 and after A1, a loss, a replay and a checkpoint reload.
 - [ ] Prevent free story gadgets and other standard pickups. Test Glitch with its AP item withheld, finish
   the required hack, then check inventory after leaving and reloading. Verify that a later AP copy works once.
   Repeat per gadget and for non-shop weapons. Preserve required story abilities.
 - [x] Confirm ordinary DeathLink traffic in both directions in the old client log.
+- [x] Enter the first Glitch hack without the item. Compare internal health to the HUD and
+  verify Skip Puzzle left the death count unchanged. A full clear still needs a test.
 - [ ] Fail a Glitch hacking minigame with another DeathLink player connected. Verify one outgoing death,
   one remote death and no echo. Also check a puzzle reset without dying.
 
@@ -174,11 +226,11 @@ cover only the result stated. An open box can mean a live retest is still needed
   Leftover ammo in a confirmed empty slot no longer counts as ownership. Granting the Enforcer
   produced one live entry and removing it returned the count to zero.
 - [ ] Check the wheel and inventory screens visually after each change.
-- [ ] Confirm the real HUD timing, payout and backup recovery with another player before the group run.
+- [ ] Confirm the real HUD timing, payout and backup recovery with another player.
 
 ## Setup
 
 - [x] Integrate the save companion into the AP client. `/companion` shows its state. The native helper
   loads with the game. The separate companion window is no longer needed.
-- [ ] Test the final build with another player before the group run. Verify a cross-game send, a receipt,
+- [ ] During the group session, verify a cross-game send, a receipt,
   a self-found item and a reconnect. Keep the client log, `/report` and `rivet.log` before restarting.
